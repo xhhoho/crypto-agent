@@ -4,14 +4,14 @@ This script is a throwaway verification artifact, not a production entrypoint.
 """
 
 from config import load_config
-from kucoin_client import KuCoinClient
+from exchange_client import ExchangeClient as KuCoinClient
 
 
 def main():
     cfg = load_config()
 
     # --- Spot client ---
-    spot = KuCoinClient("spot", cfg)
+    spot = KuCoinClient("kucoin", "spot", cfg)
     print(f"\n{repr(spot)}")
 
     balance = spot.get_balance()
@@ -29,7 +29,7 @@ def main():
     print(f"Cancelled: {cancelled}")
 
     # --- Futures client ---
-    futures = KuCoinClient("futures", cfg)
+    futures = KuCoinClient("kucoin", "futures", cfg)
     print(f"\n{repr(futures)}")
 
     fut_ticker = futures.get_ticker("BTC/USDT:USDT")

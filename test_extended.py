@@ -4,7 +4,7 @@ Budget: ~5 USDT. Uses DOGE/USDT for spot (cheap coin, small min order).
 """
 
 from config import load_config
-from kucoin_client import KuCoinClient
+from exchange_client import ExchangeClient as KuCoinClient
 
 
 def test_spot(spot: KuCoinClient):
@@ -104,8 +104,8 @@ def test_futures(futures: KuCoinClient):
 
 def main():
     cfg = load_config()
-    spot = KuCoinClient("spot", cfg)
-    futures = KuCoinClient("futures", cfg)
+    spot = KuCoinClient("kucoin", "spot", cfg)
+    futures = KuCoinClient("kucoin", "futures", cfg)
 
     test_spot(spot)
     test_futures(futures)
