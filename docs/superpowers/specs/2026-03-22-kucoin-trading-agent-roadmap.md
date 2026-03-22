@@ -25,17 +25,17 @@ A personal AI trading assistant that you can converse with in natural language. 
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│              Voice Interface (v10)                  │
+│              Voice Interface (v11)                  │
 │                 STT  ·  TTS                         │
 ├─────────────────────────────────────────────────────┤
-│              MCP Server (v9)                        │
+│              MCP Server (v10)                       │
 │      callable by other agents / Claude              │
 ├─────────────────────────────────────────────────────┤
-│            LLM Agent Core (v2)                      │
-│   Claude API · tool calls · conversation loop       │
+│           Autonomous Loop (v9)                      │
+│  scheduler · state machine · event triggers         │
 ├──────────────────────┬──────────────────────────────┤
 │  Risk Management(v7) │  Persistence + Memory (v8)   │
-│  circuit breakers    │  DB · trade history · memory │
+│  circuit breakers    │  JSONL logs · YAML state     │
 ├──────────────────────┴──────────────────────────────┤
 │              Notifications (v6)                     │
 │           Telegram · Feishu · proactive alerts      │
@@ -70,9 +70,10 @@ A personal AI trading assistant that you can converse with in natural language. 
 | v5 | Order Lifecycle | 订单追踪 + PnL | Agent 能报告盈亏 |
 | v6 | Notifications | Telegram/Feishu 推送 | 挂单成交时主动通知 |
 | v7 | Risk Management | 风控熔断 | Agent 有护栏，可放心自主运行 |
-| v8 | Persistence + Memory | 数据库 + Agent 记忆 | 记住历史、跨会话连续 |
-| v9 | MCP Server | 暴露为 MCP 工具服务 | 被其他 Agent 调用 |
-| v10 | Voice Interface | STT + TTS 语音层 | 语音对话操作交易 |
+| v8 | Persistence + Memory | JSONL/YAML 文件持久化 | 记住历史、跨会话连续 |
+| v9 | Autonomous Loop | 定时/事件驱动自主运行 | Agent 独立监控市场、自动执行 |
+| v10 | MCP Server | 暴露为 MCP 工具服务 | 被其他 Agent 调用 |
+| v11 | Voice Interface | STT + TTS 语音层 | 语音对话操作交易 |
 
 ---
 
@@ -240,22 +241,74 @@ Agent: 今日已实现盈亏 +$234，手续费支出 $12，净盈亏 +$222。
 
 ## v8 — Persistence + Memory
 
-**Goal:** Agent 有记忆，数据有落盘，跨会话连续，可复盘。
+**Goal:** Agent 有记忆，数据有落盘，跨会话连续，可复盘。不引入数据库，借鉴 Claude Code 等优秀工具的文件化实现。
+
+**设计原则：**
+- 单用户本地工具，不需要 SQL 查询能力（那是 backtesting 的事）
+- 文件即数据：可以 `cat` 看、可以 `git` 追踪、崩溃不会 corruption
+- 零额外依赖：Python stdlib（`json` / `yaml`）够用
 
 **Delivers:**
-- SQLite（本地开发）/ PostgreSQL（生产）via SQLAlchemy
-- 表：`orders` / `fills` / `positions` / `balance_snapshots` / `conversations`
-- Agent 记忆：用户偏好、常用交易对、历史指令模式（存入向量数据库或简单 JSON）
-- 结构化日志（structlog JSON 格式）
-- 绩效报表：胜率、Sharpe ratio、手续费拖累、日/周/月 PnL
-- 对话历史持久化，重启后恢复上下文
+
+| 数据 | 格式 | 路径 |
+|------|------|------|
+| 对话历史 | JSONL（每行一条消息） | `data/conversations/YYYY-MM-DD.jsonl` |
+| 成交 / 操作日志 | JSONL（append-only） | `data/trades.jsonl` |
+| 账户快照 | JSONL（每次余额变化） | `data/balance_snapshots.jsonl` |
+| Agent 状态 / 监控任务 | YAML | `data/agent_state.yaml` |
+| 用户偏好 / Agent 记忆 | YAML | `data/memory.yaml` |
+
+**参考实现：**
+- 对话历史 → Claude Code 用 JSONL 存 transcript，完全相同的做法
+- 配置/状态 → Git 用普通文件管理所有状态，Obsidian 用 Markdown，不需要数据库
+
+**对话示例:**
+```
+你: 上次我们聊了什么？
+Agent: 上次会话（昨天 14:32）：你询问了 BTC 价格，挂了一个 84,000 的限价买单，已成交。
+
+你: 我这周交易表现怎么样？
+Agent: 本周成交 5 笔，净盈亏 +$340，手续费 $18，胜率 60%（3胜2负）
+```
 
 **Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v8.md` ← 待写
 **Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v8.md` ← 待写
 
 ---
 
-## v9 — MCP Server
+## v9 — Autonomous Loop
+
+**Goal:** Agent 不再被动等待，能独立运行、主动监控市场、按规则触发行动。建立在 v7（风控）+ v8（持久化）之上。
+
+**Delivers:**
+- `AutonomousAgent` 类，基于 APScheduler + asyncio 持续运行
+- 三种触发器：
+  - **时间触发**：`every 5m check_positions` / `daily 08:00 send_summary`
+  - **价格触发**：BTC 跌破 80,000 → 执行预设操作（依赖 v4 WebSocket）
+  - **事件触发**：订单成交后 → 自动挂止损单
+- Agent 状态机（持久化到 `data/agent_state.yaml`，重启后恢复）：
+  - `idle` / `monitoring` / `analyzing` / `executing` / `paused` / `circuit_broken`
+- 所有自主操作必须过 v7 风控层
+- 重大操作通过 v6 Notifications 推送
+- 控制命令：`start` / `stop` / `pause` / `status`
+- 崩溃自动重启（watchdog）
+- Observability：心跳日志、工具调用统计、错误率
+
+**对话示例:**
+```
+你: 帮我盯着 BTC，跌到 80000 就挂个限价买单 0.01
+Agent: 好的，已设置监控任务，写入 agent_state.yaml，重启后自动恢复
+
+[30分钟后，Agent 主动推送]
+Agent: ⚡ BTC 触及 79,950，已挂出限价买单 0.01 BTC @ 80,000，订单号 abc123
+```
+
+**Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v9.md` ← 待写
+**Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v9.md` ← 待写
+
+---
+
+## v10 — MCP Server
 
 **Goal:** 把整个 Agent 暴露为标准 MCP 工具服务，其他 Agent 可以调用。
 
@@ -266,6 +319,7 @@ Agent: 今日已实现盈亏 +$234，手续费支出 $12，净盈亏 +$222。
   - **高层工具**：`analyze_and_trade(instruction)` — 传入自然语言指令，Agent 自主决策执行
 - 认证：调用方需提供 API token
 - 可被 Claude Desktop、其他 Claude Code Agent、任意 MCP 兼容客户端调用
+- Webhook 入口：TradingView Alert → HTTP → Agent 执行
 
 **对话示例（被外部 Agent 调用）：**
 ```
@@ -273,12 +327,12 @@ Agent: 今日已实现盈亏 +$234，手续费支出 $12，净盈亏 +$222。
 Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC 多单，止损设在 83,000
 ```
 
-**Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v9.md` ← 待写
-**Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v9.md` ← 待写
+**Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v10.md` ← 待写
+**Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v10.md` ← 待写
 
 ---
 
-## v10 — Voice Interface
+## v11 — Voice Interface
 
 **Goal:** 在 Agent 对话层上加一层 STT + TTS，变成可以说话的交易助手。
 
@@ -289,8 +343,8 @@ Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC
 - 流式回复：LLM 边生成边播报，减少延迟
 - 唤醒词支持（可选）
 
-**Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v10.md` ← 待写
-**Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v10.md` ← 待写
+**Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v11.md` ← 待写
+**Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v11.md` ← 待写
 
 ---
 
@@ -304,8 +358,8 @@ Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC
 | LLM | Claude API（Anthropic SDK） |
 | MCP Server | `mcp` Python SDK |
 | 配置 / 密钥 | python-dotenv |
-| 数据库 | SQLite（开发）/ PostgreSQL（生产）via SQLAlchemy |
-| 日志 | structlog |
+| 持久化 | JSONL（日志/历史）+ YAML（状态/配置），Python stdlib |
+| 日志 | structlog（结构化日志，输出 JSON） |
 | 通知 | python-telegram-bot + httpx（飞书） |
 | 语音 STT | OpenAI Whisper API |
 | 语音 TTS | OpenAI TTS / ElevenLabs |
@@ -318,9 +372,9 @@ Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC
 ```
 v1 ✅ → v2 → v3 → v4 → v5    ← 核心 Agent + 完整工具集
 v6 → v7                        ← 上实盘前的通知和风控
-v8                              ← 有记忆、可复盘
-v9                              ← 开放给其他 Agent 调用
-v10                             ← 语音层（最后加）
+v8 → v9                        ← 持久化基础 → 真正自主运行
+v10                             ← 开放给其他 Agent 调用
+v11                             ← 语音层（最后加）
 ```
 
 **原则：** 每个版本独立可运行，不跳版本。v2 完成后就有一个可用的文字交易助手。
