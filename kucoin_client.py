@@ -51,3 +51,54 @@ class KuCoinClient:
 
     def __repr__(self) -> str:
         return f"KuCoinClient(market={self._market}, key={self._key_prefix}***)"
+
+    def get_balance(self) -> dict:
+        """Fetch account balance.
+
+        Returns:
+            dict: Non-zero assets only.
+                  Format: {"BTC": {"free": float, "used": float, "total": float}, ...}
+                  Returns {} if no assets held.
+
+        Raises:
+            ccxt.AuthenticationError: If credentials are invalid.
+            ccxt.NetworkError: On connectivity issues.
+        """
+        raw = self._exchange.fetch_balance()
+        # raw is a ccxt unified balance dict. Top-level keys are asset symbols plus
+        # metadata keys ("info", "free", "used", "total", "debt"). Each asset key
+        # maps to {"free": float, "used": float, "total": float}.
+        METADATA_KEYS = {"info", "free", "used", "total", "debt"}
+        return {
+            asset: {"free": info["free"], "used": info["used"], "total": info["total"]}
+            for asset, info in raw.items()
+            if asset not in METADATA_KEYS
+            and isinstance(info, dict)
+            and info.get("total", 0) > 0
+        }
+
+    def get_ticker(self, symbol: str) -> dict:
+        """Fetch current ticker for a symbol.
+
+        Args:
+            symbol: Trading pair in ccxt format.
+                    Spot: "BTC/USDT" | Futures: "BTC/USDT:USDT"
+
+        Returns:
+            dict: Subset of ccxt unified ticker.
+                  {"bid": float, "ask": float, "last": float,
+                   "baseVolume": float | None, "quoteVolume": float | None}
+                  Volume fields may be None on low-liquidity pairs.
+
+        Raises:
+            ccxt.BadSymbol: If symbol format is incorrect.
+            ccxt.NetworkError: On connectivity issues.
+        """
+        raw = self._exchange.fetch_ticker(symbol)
+        return {
+            "bid": raw["bid"],
+            "ask": raw["ask"],
+            "last": raw["last"],
+            "baseVolume": raw.get("baseVolume"),
+            "quoteVolume": raw.get("quoteVolume"),
+        }
