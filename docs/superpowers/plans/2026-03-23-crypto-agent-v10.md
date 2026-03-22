@@ -4,11 +4,11 @@
 
 **Goal:** 把整个 Agent 暴露为标准 MCP 工具服务，外部 Agent（Claude Desktop、Claude Code 等）可直接调用交易功能。
 
-**Architecture:** `mcp_server.py` (FastMCP, stdio) → `TradingAgent` → `KuCoinClient + RiskManager`
+**Architecture:** `mcp_server.py` (FastMCP, stdio) → `TradingAgent` → `ExchangeClient + RiskManager`
 
-**Tech Stack:** Python 3.11+, `mcp>=1.0.0` (FastMCP), existing agent.py / kucoin_tools.py
+**Tech Stack:** Python 3.11+, `mcp>=1.0.0` (FastMCP), existing agent.py / exchange_tools.py
 
-**Spec:** `docs/superpowers/specs/2026-03-23-kucoin-trading-agent-v10-design.md`
+**Spec:** `docs/superpowers/specs/2026-03-23-crypto-agent-v10-design.md`
 
 ---
 
@@ -70,7 +70,7 @@ git commit -m "feat: add mcp dependency for v10 MCP server"
 
 Exposes the trading agent as an MCP tool service via stdio transport.
 Two tiers:
-  Low-level  — direct KuCoinClient operations (get_balance, place_order, …)
+  Low-level  — direct ExchangeClient operations (get_balance, place_order, …)
   High-level — analyze_and_trade(instruction) natural language routing
 
 Run standalone:
@@ -79,7 +79,7 @@ Run standalone:
 Configure in Claude Desktop (~/.config/claude/claude_desktop_config.json):
     {
       "mcpServers": {
-        "kucoin-trading": {
+        "crypto-trading": {
           "command": "python",
           "args": ["/absolute/path/to/crypto-agent/mcp_server.py"]
         }
@@ -97,15 +97,15 @@ load_dotenv()
 
 from config import load_config
 from agent import TradingAgent
-from tools.kucoin_tools import execute_tool
+from tools.exchange_tools import execute_tool
 
 # ── Initialise shared state ────────────────────────────────────────────────────
 
 _config = load_config()
 _agent = TradingAgent(_config)
-_clients = _agent._kucoin_clients
+_clients = _agent._clients
 
-mcp = FastMCP("kucoin-trading")
+mcp = FastMCP("crypto-trading")
 
 # ── Low-level tools ────────────────────────────────────────────────────────────
 

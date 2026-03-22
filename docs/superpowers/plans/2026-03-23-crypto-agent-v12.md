@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, ccxt（已有，get_ohlcv 用 fetch_ohlcv），纯 Python 指标实现（无新必要依赖），pandas-ta 可选增强
 
-**Spec:** `docs/superpowers/specs/2026-03-23-kucoin-trading-agent-v12-design.md`
+**Spec:** `docs/superpowers/specs/2026-03-23-crypto-agent-v12-design.md`
 
 ---
 
@@ -17,19 +17,19 @@
 | File | Action | Responsibility |
 |------|--------|----------------|
 | `tests/test_v12.py` | Create | v12 所有单元测试 |
-| `kucoin_client.py` | Modify | 新增 `get_ohlcv()` 方法 |
+| `exchange_client.py` | Modify | 新增 `get_ohlcv()` 方法 |
 | `indicators.py` | Create | 纯 Python 指标函数 + `Indicators` 类 |
 | `strategy.py` | Create | `StrategyEngine`：策略 CRUD、生命周期、5种类型触发逻辑 |
-| `tools/kucoin_tools.py` | Modify | 新增 9 个工具 schema + handler |
+| `tools/exchange_tools.py` | Modify | 新增 9 个工具 schema + handler |
 | `agent.py` | Modify（最小） | 初始化 Indicators + StrategyEngine，注入 clients |
 | `main_agent.py` | Modify（最小） | 调整启动顺序：stream → autonomous → strategy restore |
 
 ---
 
-## Task 1: KuCoinClient.get_ohlcv()
+## Task 1: ExchangeClient.get_ohlcv()
 
 **Files:**
-- Modify: `kucoin_client.py`
+- Modify: `exchange_client.py`
 - Create: `tests/test_v12.py`
 
 - [ ] **Step 1: 创建测试文件，写 get_ohlcv 的结构验证测试**
@@ -59,13 +59,13 @@ def make_ohlcv_flat(n: int, price: float = 100.0) -> list:
     return [[ts + i * 3600_000, price, price, price, price, 100.0] for i in range(n)]
 
 
-# ── KuCoinClient.get_ohlcv ────────────────────────────────────────────────────
+# ── ExchangeClient.get_ohlcv ────────────────────────────────────────────────────
 
 class TestGetOhlcv:
     def test_get_ohlcv_returns_list(self, monkeypatch):
         """get_ohlcv returns list of [ts, o, h, l, c, v] rows."""
-        from kucoin_client import KuCoinClient
-        client = KuCoinClient.__new__(KuCoinClient)
+        from exchange_client import ExchangeClient
+        client = ExchangeClient.__new__(ExchangeClient)
         client._market = "spot"
 
         fake_data = make_ohlcv(5)
@@ -79,8 +79,8 @@ class TestGetOhlcv:
 
     def test_get_ohlcv_passes_correct_args(self, monkeypatch):
         """get_ohlcv passes symbol, timeframe, limit to ccxt."""
-        from kucoin_client import KuCoinClient
-        client = KuCoinClient.__new__(KuCoinClient)
+        from exchange_client import ExchangeClient
+        client = ExchangeClient.__new__(ExchangeClient)
         client._market = "spot"
         calls = []
         class FakeEx:
@@ -101,9 +101,9 @@ mkdir -p tests
 python -m pytest tests/test_v12.py::TestGetOhlcv -v 2>&1 | head -30
 ```
 
-期望：`AttributeError: type object 'KuCoinClient' has no attribute 'get_ohlcv'` 或类似
+期望：`AttributeError: type object 'ExchangeClient' has no attribute 'get_ohlcv'` 或类似
 
-- [ ] **Step 3: 在 kucoin_client.py 中实现 get_ohlcv()**
+- [ ] **Step 3: 在 exchange_client.py 中实现 get_ohlcv()**
 
 在 `get_balance` 方法前（或文件末尾 `get_realized_pnl` 附近），添加：
 
@@ -136,8 +136,8 @@ python -m pytest tests/test_v12.py::TestGetOhlcv -v
 - [ ] **Step 5: Commit**
 
 ```bash
-git add kucoin_client.py tests/test_v12.py
-git commit -m "feat: v12 KuCoinClient.get_ohlcv + test scaffold"
+git add exchange_client.py tests/test_v12.py
+git commit -m "feat: v12 ExchangeClient.get_ohlcv + test scaffold"
 ```
 
 ---
@@ -453,7 +453,7 @@ class Indicators:
     uses it instead (same output schema).
 
     Args:
-        clients: Shared clients dict containing "spot" and "futures" KuCoinClient instances.
+        clients: Shared clients dict containing "spot" and "futures" ExchangeClient instances.
     """
 
     _PANDAS_TA = False
@@ -646,7 +646,7 @@ git commit -m "feat: v12 Indicators class — compute() + format_snapshot(), pan
 ## Task 4: get_ohlcv + analyze_market agent 工具
 
 **Files:**
-- Modify: `tools/kucoin_tools.py`
+- Modify: `tools/exchange_tools.py`
 - Modify: `tests/test_v12.py`
 
 - [ ] **Step 1: 在 tests/test_v12.py 追加工具 handler 测试**
@@ -665,7 +665,7 @@ class TestOhlcvTools:
         return clients
 
     def test_handle_get_ohlcv_returns_string(self):
-        from tools.kucoin_tools import execute_tool
+        from tools.exchange_tools import execute_tool
         clients = self._clients(make_ohlcv(60))
         result = execute_tool(
             "get_ohlcv",
@@ -676,7 +676,7 @@ class TestOhlcvTools:
         assert "BTC/USDT" in result
 
     def test_handle_analyze_market_returns_string(self):
-        from tools.kucoin_tools import execute_tool
+        from tools.exchange_tools import execute_tool
         clients = self._clients(make_ohlcv(60))
         result = execute_tool(
             "analyze_market",
@@ -688,7 +688,7 @@ class TestOhlcvTools:
         assert "MACD" in result
 
     def test_handle_get_ohlcv_unknown_market_returns_error(self):
-        from tools.kucoin_tools import execute_tool
+        from tools.exchange_tools import execute_tool
         clients = self._clients(make_ohlcv(60))
         result = execute_tool(
             "get_ohlcv",
@@ -707,7 +707,7 @@ python -m pytest tests/test_v12.py::TestOhlcvTools -v 2>&1 | head -15
 
 期望：`错误：未知工具 'get_ohlcv'`（execute_tool returns unknown tool error）
 
-- [ ] **Step 3: 在 kucoin_tools.py TOOL_SCHEMAS 末尾（cancel_price_alert 之后）追加 2 个 schema**
+- [ ] **Step 3: 在 exchange_tools.py TOOL_SCHEMAS 末尾（cancel_price_alert 之后）追加 2 个 schema**
 
 找到 `cancel_price_alert` schema 后的 `]`，在其前插入：
 
@@ -749,7 +749,7 @@ python -m pytest tests/test_v12.py::TestOhlcvTools -v 2>&1 | head -15
     },
 ```
 
-- [ ] **Step 4: 在 kucoin_tools.py 中添加两个 handler 函数（在 execute_tool 之前）**
+- [ ] **Step 4: 在 exchange_tools.py 中添加两个 handler 函数（在 execute_tool 之前）**
 
 ```python
 def handle_get_ohlcv(clients: dict, tool_input: dict) -> str:
@@ -813,7 +813,7 @@ python -m pytest tests/test_v12.py::TestOhlcvTools -v
 - [ ] **Step 7: Commit**
 
 ```bash
-git add tools/kucoin_tools.py tests/test_v12.py
+git add tools/exchange_tools.py tests/test_v12.py
 git commit -m "feat: v12 get_ohlcv + analyze_market agent tools"
 ```
 
@@ -1859,7 +1859,7 @@ git commit -m "feat: v12 grid strategy — evenly spaced price alerts with count
 
 **Files:**
 - Modify: `strategy.py`
-- Modify: `tools/kucoin_tools.py`
+- Modify: `tools/exchange_tools.py`
 - Modify: `tests/test_v12.py`
 
 - [ ] **Step 1: 实现 _register_custom（最小实现）**
@@ -1924,7 +1924,7 @@ class TestStrategyTools:
         return clients
 
     def test_create_strategy_tool_returns_id(self, tmp_path):
-        from tools.kucoin_tools import execute_tool
+        from tools.exchange_tools import execute_tool
         clients = self._make_clients(tmp_path)
         result = execute_tool("create_strategy", {
             "type": "dca", "name": "Test DCA", "symbol": "BTC/USDT",
@@ -1934,14 +1934,14 @@ class TestStrategyTools:
         assert "1" in result  # strategy_id=1 in result string
 
     def test_list_strategies_tool_empty(self, tmp_path):
-        from tools.kucoin_tools import execute_tool
+        from tools.exchange_tools import execute_tool
         clients = self._make_clients(tmp_path)
         result = execute_tool("list_strategies", {}, clients)
         assert isinstance(result, str)
         assert "0" in result or "无" in result
 
     def test_remove_strategy_tool(self, tmp_path):
-        from tools.kucoin_tools import execute_tool
+        from tools.exchange_tools import execute_tool
         clients = self._make_clients(tmp_path)
         execute_tool("create_strategy", {
             "type": "dca", "name": "ToDelete", "symbol": "BTC/USDT",
@@ -1958,7 +1958,7 @@ class TestStrategyTools:
 python -m pytest tests/test_v12.py::TestStrategyTools -v 2>&1 | head -15
 ```
 
-- [ ] **Step 4: 在 kucoin_tools.py 追加 7 个策略工具 schema**
+- [ ] **Step 4: 在 exchange_tools.py 追加 7 个策略工具 schema**
 
 在 `get_ohlcv` schema 之前，追加到 TOOL_SCHEMAS：
 
@@ -2055,7 +2055,7 @@ python -m pytest tests/test_v12.py::TestStrategyTools -v 2>&1 | head -15
     },
 ```
 
-- [ ] **Step 5: 在 kucoin_tools.py 添加 7 个 handler 函数**
+- [ ] **Step 5: 在 exchange_tools.py 添加 7 个 handler 函数**
 
 ```python
 def handle_create_strategy(clients: dict, tool_input: dict) -> str:
@@ -2155,7 +2155,7 @@ python -m pytest tests/test_v12.py -v
 - [ ] **Step 8: Commit**
 
 ```bash
-git add strategy.py tools/kucoin_tools.py tests/test_v12.py
+git add strategy.py tools/exchange_tools.py tests/test_v12.py
 git commit -m "feat: v12 custom strategy + all 9 strategy agent tools + handlers"
 ```
 
@@ -2176,16 +2176,16 @@ from indicators import Indicators
 from strategy import StrategyEngine
 ```
 
-在 `__init__` 中，`self._kucoin_clients["autonomous"] = self._autonomous` 之后追加：
+在 `__init__` 中，`self._clients["autonomous"] = self._autonomous` 之后追加：
 
 ```python
-self._indicators = Indicators(self._kucoin_clients)
+self._indicators = Indicators(self._clients)
 self._strategy_engine = StrategyEngine(
     autonomous=self._autonomous,
-    clients=self._kucoin_clients,
+    clients=self._clients,
 )
-self._kucoin_clients["indicators"] = self._indicators
-self._kucoin_clients["strategy_engine"] = self._strategy_engine
+self._clients["indicators"] = self._indicators
+self._clients["strategy_engine"] = self._strategy_engine
 # Wire agent reference so StrategyEngine can call _execute_with_risk
 self._strategy_engine._agent = self
 ```
@@ -2225,7 +2225,7 @@ print('TradingAgent import OK — strategy_engine + indicators wired')
 - [ ] **Step 5: 验证工具数量**
 
 ```bash
-python -c "from tools.kucoin_tools import TOOL_SCHEMAS; print(f'{len(TOOL_SCHEMAS)} tools total')"
+python -c "from tools.exchange_tools import TOOL_SCHEMAS; print(f'{len(TOOL_SCHEMAS)} tools total')"
 ```
 
 期望：`43 tools total`（原 34 + v12 新增 9）
@@ -2252,7 +2252,7 @@ git commit -m "feat: v12 complete — StrategyEngine + Indicators wired into age
 class TestV12Integration:
 
     def test_all_new_tools_registered(self):
-        from tools.kucoin_tools import TOOL_HANDLERS
+        from tools.exchange_tools import TOOL_HANDLERS
         new_tools = [
             "get_ohlcv", "analyze_market",
             "create_strategy", "start_strategy", "stop_strategy",
@@ -2263,7 +2263,7 @@ class TestV12Integration:
             assert tool in TOOL_HANDLERS, f"Tool not registered: {tool}"
 
     def test_tool_count_is_43(self):
-        from tools.kucoin_tools import TOOL_SCHEMAS
+        from tools.exchange_tools import TOOL_SCHEMAS
         assert len(TOOL_SCHEMAS) == 43
 
     def test_indicators_compute_smoke(self):
@@ -2317,7 +2317,7 @@ python -m pytest tests/test_v12.py -v --tb=short
 - [ ] **Step 3: 运行旧测试确认无回归**
 
 ```bash
-python -m py_compile agent.py autonomous.py kucoin_client.py tools/kucoin_tools.py indicators.py strategy.py && echo "ALL OK"
+python -m py_compile agent.py autonomous.py exchange_client.py tools/exchange_tools.py indicators.py strategy.py && echo "ALL OK"
 ```
 
 期望：`ALL OK`
