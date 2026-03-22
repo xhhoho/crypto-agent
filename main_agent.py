@@ -1,34 +1,48 @@
-"""CLI entry point for the KuCoin trading agent.
+"""CLI entry point for the crypto trading agent.
 
 Run:
     python main_agent.py
+
+Environment:
+    TRADING_EXCHANGE  — exchange to connect to (default: kucoin)
+                        supported: kucoin, binance, bybit, okx
 
 Commands:
     exit / quit / q  — exit the session
     reset            — clear conversation history
 """
 
-from config import load_config
+import os
+from config import load_exchange_config
 from agent import TradingAgent
 
-BANNER = """
-╔════════════════════════════════════════════╗
-║     KuCoin Trading Agent  v9               ║
-║     输入 exit 退出，reset 重置对话          ║
-║     支持实时价格提醒 + 自主执行规则         ║
-╚════════════════════════════════════════════╝
-"""
+_EXCHANGE_DISPLAY = {
+    "kucoin": "KuCoin",
+    "binance": "Binance",
+    "bybit": "Bybit",
+    "okx": "OKX",
+}
 
 EXIT_COMMANDS = {"exit", "quit", "q", "退出"}
 RESET_COMMANDS = {"reset", "重置"}
 
 
 def main() -> None:
-    config = load_config()
-    agent = TradingAgent(config)
+    exchange = os.getenv("TRADING_EXCHANGE", "kucoin").lower()
+    exchange_display = _EXCHANGE_DISPLAY.get(exchange, exchange.upper())
+
+    config = load_exchange_config(exchange)
+    agent = TradingAgent(config, exchange)
     agent.start_stream()
 
-    print(BANNER)
+    banner = f"""
+╔════════════════════════════════════════════╗
+║     {exchange_display} Trading Agent  v13              ║
+║     输入 exit 退出，reset 重置对话          ║
+║     支持实时价格提醒 + 自主执行规则         ║
+╚════════════════════════════════════════════╝
+"""
+    print(banner)
 
     try:
         while True:

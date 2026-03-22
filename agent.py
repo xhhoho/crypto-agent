@@ -1,43 +1,44 @@
-"""Core conversation loop for the KuCoin trading agent."""
+"""Core conversation loop for the crypto trading agent."""
 
 import os
 import anthropic
-from config import Config
+from config import ExchangeConfig
 from autonomous import AutonomousAgent
-from kucoin_client import KuCoinClient
+from exchange_client import ExchangeClient
+from exchange_stream import ExchangeStream
 from notifier import Notifier
 from persistence import PersistenceStore
 from risk_manager import RiskManager, RiskViolationError
-from stream import KuCoinStream
-from system_prompt import SYSTEM_PROMPT
-from tools.kucoin_tools import TOOL_SCHEMAS, execute_tool
+from system_prompt import get_system_prompt
+from tools.exchange_tools import TOOL_SCHEMAS, execute_tool
 
 
 class TradingAgent:
-    """Conversational KuCoin trading assistant powered by Claude.
+    """Conversational crypto trading assistant powered by Claude.
 
     Maintains conversation history in memory for the duration of the session.
     Each call to chat() appends to the history and returns the assistant's reply.
     """
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: ExchangeConfig, exchange: str = "kucoin") -> None:
+        self._exchange = exchange.lower()
         self._client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
         self._model = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6")
         self._messages: list[dict] = []
-        self._stream = KuCoinStream(config)
+        self._stream = ExchangeStream(exchange, config)
         self._notifier = Notifier()
         self._risk = RiskManager()
         self._store = PersistenceStore()
-        self._kucoin_clients = {
-            "spot": KuCoinClient(market="spot", config=config),
-            "futures": KuCoinClient(market="futures", config=config),
+        self._clients = {
+            "spot": ExchangeClient(exchange, "spot", config),
+            "futures": ExchangeClient(exchange, "futures", config),
             "stream": self._stream,
             "notifier": self._notifier,
             "risk": self._risk,
             "store": self._store,
         }
-        self._autonomous = AutonomousAgent(self, self._kucoin_clients)
-        self._kucoin_clients["autonomous"] = self._autonomous
+        self._autonomous = AutonomousAgent(self, self._clients)
+        self._clients["autonomous"] = self._autonomous
 
     def start_stream(self) -> None:
         """Start the background WebSocket stream."""
@@ -60,7 +61,7 @@ class TradingAgent:
             response = self._client.messages.create(
                 model=self._model,
                 max_tokens=4096,
-                system=SYSTEM_PROMPT,
+                system=get_system_prompt(self._exchange),
                 tools=TOOL_SCHEMAS,
                 messages=self._messages,
             )
@@ -100,7 +101,7 @@ class TradingAgent:
                     order_type=tool_input.get("order_type", "market"),
                     amount=tool_input.get("amount", 0),
                     price=tool_input.get("price"),
-                    clients=self._kucoin_clients,
+                    clients=self._clients,
                 )
             except RiskViolationError as e:
                 return f"🚫 风控拦截：{e}"
@@ -108,7 +109,7 @@ class TradingAgent:
         result = execute_tool(
             tool_name=tool_name,
             tool_input=tool_input,
-            clients=self._kucoin_clients,
+            clients=self._clients,
         )
 
         # Persist successful place_order calls

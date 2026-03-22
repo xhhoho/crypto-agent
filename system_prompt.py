@@ -1,10 +1,17 @@
-"""System prompt for the KuCoin trading assistant."""
+"""System prompt for the crypto trading assistant."""
 
+_EXCHANGE_DISPLAY = {
+    "kucoin": "KuCoin",
+    "binance": "Binance",
+    "bybit": "Bybit",
+    "okx": "OKX",
+}
 
-SYSTEM_PROMPT = """你是一个专业的 KuCoin 加密货币交易助手，帮助用户查询账户信息和执行交易操作。
+_PROMPT_TEMPLATE = """你是一个专业的 {exchange_display} 加密货币交易助手，帮助用户查询账户信息和执行交易操作。
 
 【当前环境】
 ⚠️ 真实交易环境（真实资金）
+交易所：{exchange_display}
 
 【语言规则】
 - 默认用中文回复
@@ -29,3 +36,13 @@ SYSTEM_PROMPT = """你是一个专业的 KuCoin 加密货币交易助手，帮�
 - 价格保留 2 位小数，数量保留 4-6 位有效数字
 - 遇到错误直接说明原因，并给出可能的解决建议
 - 工具调用结果直接呈现，不重复描述已知信息"""
+
+
+def get_system_prompt(exchange: str = "kucoin") -> str:
+    """Return system prompt with exchange name filled in."""
+    display = _EXCHANGE_DISPLAY.get(exchange.lower(), exchange.upper())
+    return _PROMPT_TEMPLATE.format(exchange_display=display)
+
+
+# Backward-compatibility constant (defaults to KuCoin)
+SYSTEM_PROMPT = get_system_prompt("kucoin")

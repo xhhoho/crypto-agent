@@ -1,23 +1,25 @@
-# Design: KuCoin Trading Agent — Full Roadmap
+# Design: Crypto Trading Agent — Full Roadmap
 
 **Date:** 2026-03-22
 **Status:** LIVING DOCUMENT
-**Topic:** Crypto Trading Agent — Complete System Roadmap (v1 → v10)
+**Topic:** Crypto Trading Agent — Complete System Roadmap (v1 → v13)
 
 ---
 
 ## Product Vision
 
-A personal AI trading assistant that you can converse with in natural language. It connects to KuCoin, executes trades on your behalf, monitors your positions, and can be called by other AI agents as a specialized trading tool.
+一个用自然语言交互的个人 AI 加密货币交易助手。它连接到你的交易所账户，代你执行交易、监控持仓，也可以作为专用交易工具被其他 AI Agent 调用。
+
+交易所层面采用 ccxt 统一接口，当前以 KuCoin 为主实现（v1–v12），v13 起正式支持多交易所（Binance、Bybit、OKX 等），切换只需修改一个环境变量。
 
 **Core experience:**
 > 用户："帮我查一下 BTC 现价，顺便看看我的仓位"
 > Agent："BTC 现在 84,230 USDT，你当前有 0.05 BTC 多单，浮盈 +$120"
 
-**Two operating modes:**
-1. **Conversational mode** — you talk to it, it helps you trade
-2. **Autonomous mode** — it monitors markets and acts independently within your risk limits
-3. **Tool mode (MCP)** — other agents call it as a specialized trading sub-agent
+**Three operating modes:**
+1. **Conversational mode** — 对话操作，Agent 理解自然语言指令执行交易
+2. **Autonomous mode** — 自主运行，Agent 按规则监控市场、自动触发操作
+3. **Tool mode (MCP)** — 工具模式，其他 Agent 调用它作为专用交易子 Agent
 
 ---
 
@@ -30,6 +32,12 @@ A personal AI trading assistant that you can converse with in natural language. 
 ├─────────────────────────────────────────────────────┤
 │              MCP Server (v10)                       │
 │      callable by other agents / Claude              │
+├─────────────────────────────────────────────────────┤
+│         Multi-Exchange Support (v13)                │
+│   Binance · Bybit · OKX · factory pattern           │
+├─────────────────────────────────────────────────────┤
+│           Strategy Engine (v12)                     │
+│  DCA · Grid · Trend · MeanReversion · Custom        │
 ├─────────────────────────────────────────────────────┤
 │           Autonomous Loop (v9)                      │
 │  scheduler · state machine · event triggers         │
@@ -74,6 +82,8 @@ A personal AI trading assistant that you can converse with in natural language. 
 | v9 | Autonomous Loop | 定时/事件驱动自主运行 | Agent 独立监控市场、自动执行 |
 | v10 | MCP Server | 暴露为 MCP 工具服务 | 被其他 Agent 调用 |
 | v11 | Voice Interface | STT + TTS 语音层 | 语音对话操作交易 |
+| v12 | Strategy Engine | 指标计算 + 策略引擎 | Agent 可自主执行 DCA/Grid/趋势/均值回归策略 |
+| v13 | Multi-Exchange | 多交易所支持 | 同一 Agent 可接入 Binance / Bybit / OKX 等 |
 
 ---
 
@@ -343,8 +353,68 @@ Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC
 - 流式回复：LLM 边生成边播报，减少延迟
 - 唤醒词支持（可选）
 
-**Spec:** `specs/YYYY-MM-DD-kucoin-trading-agent-v11.md` ← 待写
-**Plan:** `plans/YYYY-MM-DD-kucoin-trading-agent-v11.md` ← 待写
+**Spec:** `specs/2026-03-23-kucoin-trading-agent-v11-design.md`
+**Plan:** `plans/2026-03-23-kucoin-trading-agent-v11.md`
+
+---
+
+## v12 — Strategy Engine
+
+**Goal:** 在 AutonomousAgent 之上加一层策略引擎，Agent 能自主执行系统化交易策略，同时保留人工 Claude 分析模式。
+
+**Delivers:**
+- `indicators.py` — 纯 Python 技术指标：SMA / EMA / RSI / MACD / Bollinger Bands / ATR（pandas-ta 可选加速）
+- `strategy.py` — `StrategyEngine`：策略 CRUD、生命周期管理、状态持久化（YAML）
+- 5 种策略类型：
+  - **DCA**：定时定额买入，价格越低越多
+  - **Grid**：网格交易，高卖低买
+  - **Trend**：EMA 金叉/死叉触发
+  - **MeanReversion**：RSI 超买超卖反转
+  - **Custom**：用户自定义 action + params
+- `auto_execute` 标志：每种策略可单独配置自动执行 vs 仅分析
+- `analyze_market` 工具：返回格式化指标快照供 Claude 推理
+- 9 个新 Agent 工具（总计 43 个）：`get_ohlcv` / `analyze_market` / `create_strategy` / `start_strategy` / `stop_strategy` / `remove_strategy` / `list_strategies` / `update_strategy` / `get_strategy_performance`
+- 成交记录自动注入 `_strategy_id` 标签，支持按策略统计绩效
+- 重启后自动恢复策略状态（从 `data/strategies.yaml`）
+
+**Key design decisions:**
+- StrategyEngine 封装 AutonomousAgent，通过 `add_rule()` 注册触发逻辑
+- `auto_execute=true` 时代码路径直接调用工具；`false` 时仅推送分析结果
+- 不内置回测（backtesting 是独立子系统）
+- Grid 策略用价格 alert + re-arm 实现成交检测，无需 fill event listener
+
+**Spec:** `specs/2026-03-23-kucoin-trading-agent-v12-design.md`
+**Plan:** `plans/2026-03-23-kucoin-trading-agent-v12.md`
+
+---
+
+## v13 — Multi-Exchange Support
+
+**Goal:** 同一套 Agent 代码能接入多个交易所，通过环境变量切换，不改业务逻辑。
+
+**Delivers:**
+- `exchange_client.py` — 替换 `kucoin_client.py`，factory pattern 按 `exchange` 参数选 ccxt 类
+- `exchange_stream.py` — 替换 `stream.py`，同样 factory pattern
+- `config.py` — 动态 env var 模板：`{EXCHANGE}_API_KEY` / `{EXCHANGE}_API_SECRET` / `{EXCHANGE}_PASSPHRASE`（passphrase 可选）
+- `.env.example` — 补充 Binance / Bybit / OKX 模板
+- `agent.py` — 初始化时接收 `exchange` 参数，字典改名 `_clients`
+- `main_agent.py` — 读取 `TRADING_EXCHANGE` env var（默认 `kucoin`）
+- `system_prompt.py` — `get_system_prompt(exchange)` 动态填入交易所名称
+- `tools/exchange_tools.py` — 重命名，tool 描述去掉 KuCoin 硬编码
+
+**支持的交易所（初版）：** KuCoin、Binance、Bybit、OKX（均已在 ccxt 实现）
+
+**Per-exchange 差异处理：**
+- Passphrase：KuCoin / OKX 需要，Binance / Bybit 不需要
+- Futures symbol 格式：KuCoin 用 `BTC/USDT:USDT`，Binance/Bybit 用 `BTCUSDT`
+- Market 类型检测：不再用 `:` 判断，改为 exchange-aware 逻辑
+- `get_realized_pnl()`：各交易所 ledger 格式不同，per-exchange adapter
+
+**不改动的文件（已是通用逻辑）：**
+- `risk_manager.py`、`persistence.py`、`autonomous.py`、`notifier.py`、`strategy.py`、`indicators.py`
+
+**Spec:** ← 待写
+**Plan:** ← 待写
 
 ---
 
@@ -364,6 +434,7 @@ Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC
 | 语音 STT | OpenAI Whisper API |
 | 语音 TTS | OpenAI TTS / ElevenLabs |
 | 调度 | APScheduler |
+| 技术指标 | 纯 Python baseline（stdlib）+ pandas-ta（可选加速） |
 
 ---
 
@@ -373,6 +444,8 @@ Trading Agent: [分析当前仓位和风控限制后] 已在 84,500 开 0.01 BTC
 v1 ✅ → v2 → v3 → v4 → v5    ← 核心 Agent + 完整工具集
 v6 → v7                        ← 上实盘前的通知和风控
 v8 → v9                        ← 持久化基础 → 真正自主运行
+v9 → v12                       ← 策略引擎（建在 v9 之上）
+v13                             ← 多交易所支持（横切关注点，可任意时机接入）
 v10                             ← 开放给其他 Agent 调用
 v11                             ← 语音层（最后加）
 ```
