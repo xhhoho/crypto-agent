@@ -255,6 +255,67 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "get_order",
+        "description": "查询单笔订单的完整状态和成交明细（含已成交数量、均价）。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "market": {"type": "string", "enum": ["spot", "futures"]},
+                "order_id": {"type": "string", "description": "订单 ID"},
+                "symbol": {"type": "string", "description": "交易对"},
+            },
+            "required": ["market", "order_id", "symbol"],
+        },
+    },
+    {
+        "name": "get_fills",
+        "description": "查询近期成交记录，含手续费。可按交易对过滤。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "market": {"type": "string", "enum": ["spot", "futures"]},
+                "symbol": {"type": "string", "description": "交易对，不填返回所有"},
+                "limit": {"type": "integer", "description": "返回条数，默认20", "default": 20},
+            },
+            "required": ["market"],
+        },
+    },
+    {
+        "name": "get_trade_history",
+        "description": "查询历史成交记录，支持时间范围过滤。用于统计盈亏、手续费等。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "market": {"type": "string", "enum": ["spot", "futures"]},
+                "symbol": {"type": "string", "description": "交易对，不填返回所有"},
+                "limit": {"type": "integer", "description": "返回条数，默认50", "default": 50},
+            },
+            "required": ["market"],
+        },
+    },
+    {
+        "name": "get_realized_pnl",
+        "description": "查询合约账户的已实现盈亏。仅合约账户可用。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "合约交易对，不填返回所有"},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "get_account_overview",
+        "description": "查询账户总览：净值、可用资金、冻结资金、合约未实现盈亏、持仓数量。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "market": {"type": "string", "enum": ["spot", "futures"]},
+            },
+            "required": ["market"],
+        },
+    },
+    {
         "name": "set_price_alert",
         "description": (
             "订阅实时价格提醒。价格达到阈值时，终端会立即显示提醒。"
@@ -523,6 +584,114 @@ def handle_set_margin_mode(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_get_order(clients: dict, tool_input: dict) -> str:
+    market = tool_input["market"]
+    order_id = tool_input["order_id"]
+    symbol = tool_input["symbol"]
+    try:
+        o = clients[market].get_order(order_id, symbol)
+        avg = f"均价:{o['average']}" if o.get("average") else ""
+        return (
+            f"订单 {order_id}\n"
+            f"  {o['symbol']} {o['side']} 数量:{o['amount']} 已成交:{o['filled']}\n"
+            f"  价格:{o.get('price', '市价')} {avg}\n"
+            f"  状态: {o['status']}"
+        )
+    except ccxt.OrderNotFound:
+        return f"错误：订单 {order_id} 不存在"
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_get_fills(clients: dict, tool_input: dict) -> str:
+    market = tool_input["market"]
+    symbol = tool_input.get("symbol")
+    limit = tool_input.get("limit", 20)
+    try:
+        fills = clients[market].get_fills(symbol, limit)
+        if not fills:
+            return "暂无成交记录"
+        total_fee = sum(f["fee"] or 0 for f in fills)
+        lines = [
+            f"{f['timestamp'][:10]} {f['symbol']} {f['side']} "
+            f"{f['amount']}@{f['price']} 手续费:{f['fee']} {f['fee_currency']}"
+            for f in fills
+        ]
+        return f"近期成交（{len(fills)} 笔，总手续费约 {total_fee:.4f}）:\n" + "\n".join(lines)
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_get_trade_history(clients: dict, tool_input: dict) -> str:
+    market = tool_input["market"]
+    symbol = tool_input.get("symbol")
+    limit = tool_input.get("limit", 50)
+    try:
+        trades = clients[market].get_trade_history(symbol, limit=limit)
+        if not trades:
+            return "暂无历史成交"
+        buy_count = sum(1 for t in trades if t["side"] == "buy")
+        sell_count = len(trades) - buy_count
+        total_fee = sum(t["fee"] or 0 for t in trades)
+        lines = [
+            f"{t['timestamp'][:10]} {t['symbol']} {t['side']} "
+            f"{t['amount']}@{t['price']} 费:{t['fee']}"
+            for t in trades[:10]
+        ]
+        summary = f"历史成交（共 {len(trades)} 笔，买 {buy_count} 卖 {sell_count}，总手续费 {total_fee:.4f}）"
+        return summary + "\n最近10笔:\n" + "\n".join(lines)
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_get_realized_pnl(clients: dict, tool_input: dict) -> str:
+    symbol = tool_input.get("symbol")
+    try:
+        result = clients["futures"].get_realized_pnl(symbol)
+        pnl = result["realized_pnl"]
+        currency = result["currency"]
+        sign = "+" if pnl >= 0 else ""
+        return f"已实现盈亏：{sign}{pnl} {currency}"
+    except NotImplementedError as e:
+        return f"错误：{e}"
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_get_account_overview(clients: dict, tool_input: dict) -> str:
+    market = tool_input["market"]
+    try:
+        ov = clients[market].get_account_overview()
+        if market == "spot":
+            return (
+                f"现货账户总览\n"
+                f"  USDT 总额: {ov['usdt_total']}\n"
+                f"  可用: {ov['usdt_free']}  冻结: {ov['usdt_used']}\n"
+                f"  持有资产种类: {ov['asset_count']}"
+            )
+        else:
+            sign = "+" if ov["unrealized_pnl"] >= 0 else ""
+            return (
+                f"合约账户总览\n"
+                f"  USDT 总额: {ov['usdt_total']}\n"
+                f"  可用: {ov['usdt_free']}  占用: {ov['usdt_used']}\n"
+                f"  未实现盈亏: {sign}{ov['unrealized_pnl']}\n"
+                f"  开仓数量: {ov['open_positions']}"
+            )
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
 def handle_set_price_alert(clients: dict, tool_input: dict) -> str:
     stream = clients.get("stream")
     if stream is None:
@@ -578,6 +747,11 @@ TOOL_HANDLERS = {
     "place_tpsl_order": handle_place_tpsl_order,
     "set_leverage": handle_set_leverage,
     "set_margin_mode": handle_set_margin_mode,
+    "get_order": handle_get_order,
+    "get_fills": handle_get_fills,
+    "get_trade_history": handle_get_trade_history,
+    "get_realized_pnl": handle_get_realized_pnl,
+    "get_account_overview": handle_get_account_overview,
     "set_price_alert": handle_set_price_alert,
     "list_price_alerts": handle_list_price_alerts,
     "cancel_price_alert": handle_cancel_price_alert,

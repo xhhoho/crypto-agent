@@ -378,6 +378,126 @@ class KuCoinClient:
         self._exchange.set_leverage(leverage, symbol)
         return {"symbol": symbol, "leverage": leverage}
 
+    def get_fills(self, symbol: str | None = None, limit: int = 20) -> list:
+        """Fetch recent fills (executed trades) with fee details.
+
+        Args:
+            symbol: Filter by trading pair. None returns all symbols.
+            limit:  Max number of fills to return (default 20).
+
+        Returns:
+            list of dicts, newest first:
+            {"fill_id", "order_id", "symbol", "side", "amount", "price",
+             "cost", "fee", "fee_currency", "timestamp"}
+        """
+        raw = self._exchange.fetch_my_trades(symbol, limit=limit)
+        return [
+            {
+                "fill_id": t["id"],
+                "order_id": t.get("order"),
+                "symbol": t["symbol"],
+                "side": t["side"],
+                "amount": t["amount"],
+                "price": t["price"],
+                "cost": t["cost"],
+                "fee": t["fee"]["cost"] if t.get("fee") else None,
+                "fee_currency": t["fee"]["currency"] if t.get("fee") else None,
+                "timestamp": t["datetime"],
+            }
+            for t in raw
+        ]
+
+    def get_trade_history(
+        self,
+        symbol: str | None = None,
+        since: int | None = None,
+        limit: int = 50,
+    ) -> list:
+        """Fetch historical trades with optional time filter.
+
+        Args:
+            symbol: Trading pair filter. None returns all.
+            since:  Start timestamp in milliseconds (Unix ms). None = no filter.
+            limit:  Max records to return (default 50).
+
+        Returns:
+            Same schema as get_fills().
+        """
+        raw = self._exchange.fetch_my_trades(symbol, since=since, limit=limit)
+        return [
+            {
+                "fill_id": t["id"],
+                "order_id": t.get("order"),
+                "symbol": t["symbol"],
+                "side": t["side"],
+                "amount": t["amount"],
+                "price": t["price"],
+                "cost": t["cost"],
+                "fee": t["fee"]["cost"] if t.get("fee") else None,
+                "fee_currency": t["fee"]["currency"] if t.get("fee") else None,
+                "timestamp": t["datetime"],
+            }
+            for t in raw
+        ]
+
+    def get_realized_pnl(self, symbol: str | None = None) -> dict:
+        """Fetch realized PnL for futures positions.
+
+        Args:
+            symbol: Futures trading pair, e.g. "BTC/USDT:USDT". None = all.
+
+        Returns:
+            dict: {"realized_pnl": float, "currency": str}
+
+        Raises:
+            NotImplementedError: If called on a spot client.
+        """
+        if self._market == "spot":
+            raise NotImplementedError("get_realized_pnl() is only available for futures market")
+        # KuCoin futures income history via fetch_ledger
+        ledger = self._exchange.fetch_ledger(symbol, limit=100)
+        pnl = sum(
+            entry["amount"]
+            for entry in ledger
+            if entry.get("type") in ("trade", "settlement", "realizedPnl")
+        )
+        currency = ledger[0]["currency"] if ledger else "USDT"
+        return {"realized_pnl": round(pnl, 6), "currency": currency}
+
+    def get_account_overview(self) -> dict:
+        """Fetch high-level account overview.
+
+        For spot: total equity by asset.
+        For futures: equity, unrealized PnL, margin usage, available margin.
+
+        Returns:
+            dict with account summary fields.
+        """
+        balance = self.get_balance()
+        if self._market == "spot":
+            total_usdt = balance.get("USDT", {}).get("total", 0)
+            return {
+                "market": "spot",
+                "usdt_total": total_usdt,
+                "usdt_free": balance.get("USDT", {}).get("free", 0),
+                "usdt_used": balance.get("USDT", {}).get("used", 0),
+                "asset_count": len(balance),
+            }
+        else:
+            positions = self.get_positions()
+            unrealized_pnl = sum(
+                float(p.get("unrealizedPnl") or 0) for p in positions
+            )
+            usdt = balance.get("USDT", {})
+            return {
+                "market": "futures",
+                "usdt_total": usdt.get("total", 0),
+                "usdt_free": usdt.get("free", 0),
+                "usdt_used": usdt.get("used", 0),
+                "unrealized_pnl": round(unrealized_pnl, 4),
+                "open_positions": len(positions),
+            }
+
     def set_margin_mode(self, symbol: str, mode: str) -> dict:
         """Set margin mode for a futures symbol.
 
