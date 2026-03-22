@@ -3,6 +3,7 @@
 import os
 import anthropic
 from config import Config
+from autonomous import AutonomousAgent
 from kucoin_client import KuCoinClient
 from notifier import Notifier
 from persistence import PersistenceStore
@@ -35,6 +36,8 @@ class TradingAgent:
             "risk": self._risk,
             "store": self._store,
         }
+        self._autonomous = AutonomousAgent(self, self._kucoin_clients)
+        self._kucoin_clients["autonomous"] = self._autonomous
 
     def start_stream(self) -> None:
         """Start the background WebSocket stream."""

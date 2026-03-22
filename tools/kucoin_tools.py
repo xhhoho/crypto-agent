@@ -316,6 +316,61 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "start_autonomous",
+        "description": "启动自主模式：Agent 开始按规则自动监控市场并执行操作。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "stop_autonomous",
+        "description": "停止自主模式：清除所有调度，Agent 回到被动响应状态。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "pause_autonomous",
+        "description": "暂停自主模式：规则保留，但不再触发执行，直到 resume。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "get_autonomous_status",
+        "description": "查询自主模式状态：运行状态、规则列表、触发次数。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "add_autonomous_rule",
+        "description": (
+            "添加一条自主执行规则。trigger 支持: "
+            "time（定时，需 interval_seconds 或 cron）、"
+            "price（价格触发，需 symbol/direction/price）。"
+            "action 是触发时调用的工具名，params 是工具参数。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "规则名称"},
+                "trigger": {"type": "string", "enum": ["time", "price"], "description": "触发类型"},
+                "interval_seconds": {"type": "integer", "description": "定时触发间隔（秒），trigger=time 时用"},
+                "cron": {"type": "string", "description": "Cron 表达式，如 '0 8 * * *'（每天8点），trigger=time 时用"},
+                "symbol": {"type": "string", "description": "价格触发的交易对，trigger=price 时用"},
+                "direction": {"type": "string", "enum": ["above", "below"], "description": "价格方向，trigger=price 时用"},
+                "price": {"type": "number", "description": "触发价格，trigger=price 时用"},
+                "action": {"type": "string", "description": "触发时调用的工具名"},
+                "params": {"type": "object", "description": "工具参数"},
+            },
+            "required": ["name", "trigger", "action", "params"],
+        },
+    },
+    {
+        "name": "remove_autonomous_rule",
+        "description": "删除一条自主规则（按 ID）。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "rule_id": {"type": "integer", "description": "规则 ID"},
+            },
+            "required": ["rule_id"],
+        },
+    },
+    {
         "name": "get_trade_summary",
         "description": "统计最近 N 天的本地交易记录：笔数、买卖比例、涉及交易对。",
         "input_schema": {
@@ -770,6 +825,66 @@ def handle_get_account_overview(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_start_autonomous(clients: dict, tool_input: dict) -> str:
+    auto = clients.get("autonomous")
+    if auto is None:
+        return "错误：AutonomousAgent 未初始化"
+    auto.start()
+    return "自主模式已启动，开始监控规则"
+
+
+def handle_stop_autonomous(clients: dict, tool_input: dict) -> str:
+    auto = clients.get("autonomous")
+    if auto is None:
+        return "错误：AutonomousAgent 未初始化"
+    auto.stop()
+    return "自主模式已停止"
+
+
+def handle_pause_autonomous(clients: dict, tool_input: dict) -> str:
+    auto = clients.get("autonomous")
+    if auto is None:
+        return "错误：AutonomousAgent 未初始化"
+    auto.pause()
+    return "自主模式已暂停，规则保留但不再触发"
+
+
+def handle_get_autonomous_status(clients: dict, tool_input: dict) -> str:
+    auto = clients.get("autonomous")
+    if auto is None:
+        return "错误：AutonomousAgent 未初始化"
+    s = auto.get_status()
+    state_cn = {
+        "idle": "空闲", "monitoring": "监控中", "executing": "执行中",
+        "paused": "已暂停", "circuit_broken": "熔断"
+    }.get(s["state"], s["state"])
+    lines = [f"状态: {state_cn}  规则数: {s['rule_count']}"]
+    for r in s["rules"]:
+        status = "✅" if r["enabled"] else "⏸"
+        lines.append(f"  {status} [{r['id']}] {r['name']} | {r['trigger']} | 触发{r['fire_count']}次")
+    return "\n".join(lines)
+
+
+def handle_add_autonomous_rule(clients: dict, tool_input: dict) -> str:
+    auto = clients.get("autonomous")
+    if auto is None:
+        return "错误：AutonomousAgent 未初始化"
+    try:
+        rule_id = auto.add_rule(tool_input)
+        return f"规则已添加 [ID:{rule_id}]：{tool_input.get('name')}，触发类型：{tool_input.get('trigger')}"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_remove_autonomous_rule(clients: dict, tool_input: dict) -> str:
+    auto = clients.get("autonomous")
+    if auto is None:
+        return "错误：AutonomousAgent 未初始化"
+    rule_id = tool_input["rule_id"]
+    removed = auto.remove_rule(rule_id)
+    return f"规则 [{rule_id}] 已删除" if removed else f"错误：未找到规则 [{rule_id}]"
+
+
 def handle_get_trade_summary(clients: dict, tool_input: dict) -> str:
     store = clients.get("store")
     if store is None:
@@ -939,6 +1054,12 @@ TOOL_HANDLERS = {
     "get_trade_history": handle_get_trade_history,
     "get_realized_pnl": handle_get_realized_pnl,
     "get_account_overview": handle_get_account_overview,
+    "start_autonomous": handle_start_autonomous,
+    "stop_autonomous": handle_stop_autonomous,
+    "pause_autonomous": handle_pause_autonomous,
+    "get_autonomous_status": handle_get_autonomous_status,
+    "add_autonomous_rule": handle_add_autonomous_rule,
+    "remove_autonomous_rule": handle_remove_autonomous_rule,
     "get_trade_summary": handle_get_trade_summary,
     "get_recent_conversation": handle_get_recent_conversation,
     "get_memory": handle_get_memory,

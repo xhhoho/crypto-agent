@@ -13,9 +13,9 @@ from agent import TradingAgent
 
 BANNER = """
 ╔════════════════════════════════════════════╗
-║     KuCoin Trading Agent  v4               ║
+║     KuCoin Trading Agent  v9               ║
 ║     输入 exit 退出，reset 重置对话          ║
-║     支持实时价格提醒（WebSocket）           ║
+║     支持实时价格提醒 + 自主执行规则         ║
 ╚════════════════════════════════════════════╝
 """
 
