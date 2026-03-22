@@ -1,5 +1,7 @@
 """KuCoin API client wrapping ccxt for Spot and Futures markets."""
 
+from __future__ import annotations
+
 import ccxt
 from config import Config
 
@@ -118,3 +120,70 @@ class KuCoinClient:
         if self._market == "spot":
             raise NotImplementedError("get_positions() is only available for futures market")
         return self._exchange.fetch_positions()
+
+    def place_order(
+        self,
+        symbol: str,
+        side: str,
+        order_type: str,
+        amount: float,
+        price: float | None = None,
+    ) -> dict:
+        """Place a buy or sell order.
+
+        Args:
+            symbol:     Trading pair. Spot: "BTC/USDT" | Futures: "BTC/USDT:USDT"
+            side:       "buy" or "sell"
+            order_type: "limit" or "market"
+            amount:     Order size in base currency units
+            price:      Limit price. Required for limit orders.
+                        Must be None (or omitted) for market orders.
+
+        Returns:
+            dict: {
+                "order_id": str,
+                "status":   str,    # "open" | "closed" | "canceled"
+                "symbol":   str,
+                "side":     str,
+                "amount":   float,
+                "price":    float | None  # None for market orders at placement time
+            }
+
+        Raises:
+            ValueError: If price is not None for a market order.
+            ValueError: If price is None for a limit order.
+            ccxt.InsufficientFunds: If account balance too low.
+            ccxt.BadSymbol: If symbol format is incorrect.
+        """
+        if order_type == "market" and price is not None:
+            raise ValueError("price must be None for market orders")
+        if order_type == "limit" and price is None:
+            raise ValueError("price is required for limit orders")
+
+        raw = self._exchange.create_order(symbol, order_type, side, amount, price)
+        return {
+            "order_id": raw["id"],
+            "status": raw["status"],
+            "symbol": raw["symbol"],
+            "side": raw["side"],
+            "amount": raw["amount"],
+            "price": raw.get("price"),  # None for market orders; re-fetch for actual fill price
+        }
+
+    def cancel_order(self, order_id: str, symbol: str) -> dict:
+        """Cancel an open order.
+
+        Args:
+            order_id: Order ID returned by place_order()
+            symbol:   Trading pair (required by ccxt for KuCoin)
+
+        Returns:
+            dict: {"order_id": str, "status": "canceled"}
+
+        Raises:
+            ccxt.OrderNotFound:  If order ID does not exist.
+            ccxt.InvalidOrder:   If order is already filled or canceled.
+            ccxt.NetworkError:   On connectivity issues.
+        """
+        self._exchange.cancel_order(order_id, symbol)
+        return {"order_id": order_id, "status": "canceled"}
