@@ -2,7 +2,7 @@
 
 Supports three trigger types:
   - time:   "every 5m", "daily 08:00" — APScheduler cron/interval
-  - price:  "BTC/USDT below 80000" — fires via KuCoinStream price alerts
+  - price:  "BTC/USDT below 80000" — fires via ExchangeStream price alerts
   - event:  "on_order_fill" — hook called after a successful trade
 
 State machine (persisted to data/agent_state.yaml):

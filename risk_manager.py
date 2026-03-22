@@ -1,6 +1,6 @@
 """RiskManager — pre-order validation and session circuit breakers.
 
-Wraps KuCoinClient and intercepts all place_order calls.
+Wraps ExchangeClient and intercepts all place_order calls.
 Configuration is hot-reloaded from risk_config.yaml on every order.
 
 Usage:
@@ -90,7 +90,7 @@ class RiskManager:
             order_type: "market" | "limit" | "stop_market" | "stop_limit"
             amount:     Order size in base currency
             price:      Limit price (None for market orders)
-            clients:    Dict with "spot" and "futures" KuCoinClient instances
+            clients:    Dict with "spot" and "futures" ExchangeClient instances
 
         Raises:
             CircuitBreakerError: If circuit breaker is active
