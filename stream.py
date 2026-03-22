@@ -37,11 +37,13 @@ class PriceAlert:
     price: float
     direction: str  # "above" | "below"
     fired: bool = False
+    callback: object = field(default=None, repr=False)  # callable | None
 
     def describe(self) -> str:
         direction_cn = "上涨至" if self.direction == "above" else "下跌至"
         status = "已触发" if self.fired else "等待中"
-        return f"[{self.id}] {self.symbol} {direction_cn} {self.price:.2f}  ({status})"
+        cb = " [有回调]" if self.callback else ""
+        return f"[{self.id}] {self.symbol} {direction_cn} {self.price:.2f}  ({status}){cb}"
 
 
 # ── Stream class ──────────────────────────────────────────────────────────────
@@ -96,7 +98,13 @@ class KuCoinStream:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=5)
 
-    def add_price_alert(self, symbol: str, price: float, direction: str) -> int:
+    def add_price_alert(
+        self,
+        symbol: str,
+        price: float,
+        direction: str,
+        callback: object = None,
+    ) -> int:
         """Register a price alert.
 
         Args:
@@ -104,6 +112,8 @@ class KuCoinStream:
             price:     Trigger price
             direction: "above" — fire when price >= threshold
                        "below" — fire when price <= threshold
+            callback:  Optional callable(). Called in a daemon thread when alert fires.
+                       Use this for autonomous rule triggers.
 
         Returns:
             Alert ID (use with remove_alert)
@@ -114,7 +124,10 @@ class KuCoinStream:
         with self._alert_lock:
             alert_id = self._next_id
             self._next_id += 1
-            self._alerts.append(PriceAlert(id=alert_id, symbol=symbol, price=price, direction=direction))
+            self._alerts.append(
+                PriceAlert(id=alert_id, symbol=symbol, price=price,
+                           direction=direction, callback=callback)
+            )
 
         self._subscribe(symbol)
         return alert_id
@@ -238,3 +251,8 @@ class KuCoinStream:
                 end="",
                 flush=True,
             )
+            if alert.callback is not None:
+                import threading as _threading
+                _threading.Thread(
+                    target=alert.callback, daemon=True
+                ).start()

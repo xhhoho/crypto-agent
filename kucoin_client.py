@@ -455,12 +455,10 @@ class KuCoinClient:
         if self._market == "spot":
             raise NotImplementedError("get_realized_pnl() is only available for futures market")
         # KuCoin futures income history via fetch_ledger
+        # Sum all entries — KuCoin ledger types vary by ccxt version; filtering
+        # by unverified type strings causes silent zero results.
         ledger = self._exchange.fetch_ledger(symbol, limit=100)
-        pnl = sum(
-            entry["amount"]
-            for entry in ledger
-            if entry.get("type") in ("trade", "settlement", "realizedPnl")
-        )
+        pnl = sum(entry["amount"] for entry in ledger)
         currency = ledger[0]["currency"] if ledger else "USDT"
         return {"realized_pnl": round(pnl, 6), "currency": currency}
 

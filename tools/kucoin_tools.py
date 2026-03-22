@@ -420,6 +420,21 @@ TOOL_SCHEMAS = [
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
+        "name": "record_trade_result",
+        "description": "记录一笔已完成交易的盈亏，用于更新熔断器的累计亏损和连续亏损计数。"
+                       "每次成交后，如果知道盈亏金额（USDT），应调用此工具。亏损传负数，盈利传正数。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "pnl": {
+                    "type": "number",
+                    "description": "已实现盈亏（USDT）。亏损为负数，如 -50.0；盈利为正数，如 30.5。",
+                },
+            },
+            "required": ["pnl"],
+        },
+    },
+    {
         "name": "emergency_close_all",
         "description": (
             "紧急一键清仓：撤销所有挂单，平掉所有合约持仓。"
@@ -959,6 +974,21 @@ def handle_resume_trading(clients: dict, tool_input: dict) -> str:
     return "熔断器已重置，交易已恢复"
 
 
+def handle_record_trade_result(clients: dict, tool_input: dict) -> str:
+    risk = clients.get("risk")
+    if risk is None:
+        return "错误：RiskManager 未初始化"
+    pnl = float(tool_input["pnl"])
+    risk.record_trade_result(pnl)
+    status = risk.get_status()
+    cb = "【熔断器已触发】" if status["circuit_broken"] else ""
+    return (
+        f"已记录盈亏 {pnl:+.2f} USDT。"
+        f"当日累计亏损: {status['session_loss_usdt']:.2f} USDT，"
+        f"连续亏损次数: {status['consecutive_losses']}。{cb}"
+    )
+
+
 def handle_emergency_close_all(clients: dict, tool_input: dict) -> str:
     risk = clients.get("risk")
     if risk is None:
@@ -1066,6 +1096,7 @@ TOOL_HANDLERS = {
     "set_memory": handle_set_memory,
     "get_risk_status": handle_get_risk_status,
     "resume_trading": handle_resume_trading,
+    "record_trade_result": handle_record_trade_result,
     "emergency_close_all": handle_emergency_close_all,
     "send_notification": handle_send_notification,
     "get_notification_status": handle_get_notification_status,

@@ -258,10 +258,15 @@ class AutonomousAgent:
                 price = rule.get("price", 0)
                 direction = rule.get("direction", "below")
 
-                def price_callback(r=rule):
+                def price_callback(r=rule, sym=symbol, p=price, d=direction):
                     self.fire_rule(r)
+                    # Re-arm: register a fresh price alert so the rule can fire again
+                    s = self._clients.get("stream")
+                    if s and self._running:
+                        new_id = s.add_price_alert(sym, p, d, callback=price_callback)
+                        r["_stream_alert_id"] = new_id
 
-                alert_id = stream.add_price_alert(symbol, price, direction)
+                alert_id = stream.add_price_alert(symbol, price, direction, callback=price_callback)
                 rule["_stream_alert_id"] = alert_id
 
     def _restore_rules(self) -> None:
