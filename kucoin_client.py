@@ -102,3 +102,19 @@ class KuCoinClient:
             "baseVolume": raw.get("baseVolume"),
             "quoteVolume": raw.get("quoteVolume"),
         }
+
+    def get_positions(self) -> list:
+        """Fetch open futures positions.
+
+        Returns:
+            list: Open positions. Empty list if none.
+                  Each item is a ccxt position dict with keys:
+                  symbol, side, contracts, entryPrice, unrealizedPnl, etc.
+
+        Raises:
+            NotImplementedError: If called on a spot client.
+            ccxt.NetworkError: On connectivity issues.
+        """
+        if self._market == "spot":
+            raise NotImplementedError("get_positions() is only available for futures market")
+        return self._exchange.fetch_positions()
