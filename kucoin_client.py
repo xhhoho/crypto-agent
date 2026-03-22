@@ -243,3 +243,158 @@ class KuCoinClient:
         """
         self._exchange.cancel_order(order_id, symbol)
         return {"order_id": order_id, "status": "canceled"}
+
+    def list_open_orders(self, symbol: str | None = None) -> list:
+        """Fetch all open (unfilled) orders.
+
+        Args:
+            symbol: Filter by trading pair. None returns all open orders.
+
+        Returns:
+            list of dicts, same schema as get_order().
+        """
+        raw = self._exchange.fetch_open_orders(symbol)
+        return [
+            {
+                "order_id": o["id"],
+                "status": o["status"],
+                "symbol": o["symbol"],
+                "side": o["side"],
+                "type": o["type"],
+                "amount": o["amount"],
+                "filled": o["filled"],
+                "price": o.get("price"),
+            }
+            for o in raw
+        ]
+
+    def place_stop_order(
+        self,
+        symbol: str,
+        side: str,
+        stop_price: float,
+        order_type: str,
+        amount: float,
+        price: float | None = None,
+    ) -> dict:
+        """Place a stop-limit or stop-market order.
+
+        For stop-market: order executes at market price when stop_price is hit.
+        For stop-limit:  order becomes a limit order at `price` when stop_price is hit.
+
+        Args:
+            symbol:     Trading pair.
+            side:       "buy" or "sell"
+            stop_price: Price that triggers the order.
+            order_type: "stop_market" or "stop_limit"
+            amount:     Order size in base currency.
+            price:      Limit price. Required for stop_limit; must be None for stop_market.
+
+        Returns:
+            Same schema as place_order().
+
+        Raises:
+            ValueError: If price requirements not met.
+        """
+        if order_type == "stop_market" and price is not None:
+            raise ValueError("price must be None for stop_market orders")
+        if order_type == "stop_limit" and price is None:
+            raise ValueError("price is required for stop_limit orders")
+
+        params = {"stopPrice": stop_price}
+        raw = self._exchange.create_order(symbol, order_type, side, amount, price, params)
+        return {
+            "order_id": raw["id"],
+            "status": raw["status"],
+            "symbol": raw["symbol"],
+            "side": raw["side"],
+            "amount": raw["amount"],
+            "price": raw.get("price"),
+            "stop_price": stop_price,
+        }
+
+    def place_tpsl_order(
+        self,
+        symbol: str,
+        side: str,
+        amount: float,
+        tp_price: float | None = None,
+        sl_price: float | None = None,
+    ) -> dict:
+        """Open a futures market order with optional take-profit and/or stop-loss.
+
+        Args:
+            symbol:   Futures trading pair, e.g. "BTC/USDT:USDT"
+            side:     "buy" (long) or "sell" (short)
+            amount:   Number of contracts
+            tp_price: Take-profit trigger price (optional)
+            sl_price: Stop-loss trigger price (optional)
+
+        Returns:
+            Same schema as place_order(), plus "tp_price" and "sl_price" keys.
+
+        Raises:
+            NotImplementedError: If called on a spot client.
+            ValueError: If neither tp_price nor sl_price is provided.
+        """
+        if self._market == "spot":
+            raise NotImplementedError("place_tpsl_order() is only available for futures market")
+        if tp_price is None and sl_price is None:
+            raise ValueError("At least one of tp_price or sl_price must be provided")
+
+        params = {}
+        if tp_price is not None:
+            params["takeProfitPrice"] = tp_price
+        if sl_price is not None:
+            params["stopLossPrice"] = sl_price
+
+        raw = self._exchange.create_order(symbol, "market", side, amount, None, params)
+        return {
+            "order_id": raw["id"],
+            "status": raw["status"],
+            "symbol": raw["symbol"],
+            "side": raw["side"],
+            "amount": raw["amount"],
+            "price": raw.get("price"),
+            "tp_price": tp_price,
+            "sl_price": sl_price,
+        }
+
+    def set_leverage(self, symbol: str, leverage: int) -> dict:
+        """Set leverage for a futures symbol.
+
+        Args:
+            symbol:   Futures trading pair, e.g. "BTC/USDT:USDT"
+            leverage: Leverage multiplier (1–100 depending on exchange limits)
+
+        Returns:
+            dict: {"symbol": str, "leverage": int}
+
+        Raises:
+            NotImplementedError: If called on a spot client.
+        """
+        if self._market == "spot":
+            raise NotImplementedError("set_leverage() is only available for futures market")
+        self._exchange.set_leverage(leverage, symbol)
+        return {"symbol": symbol, "leverage": leverage}
+
+    def set_margin_mode(self, symbol: str, mode: str) -> dict:
+        """Set margin mode for a futures symbol.
+
+        Args:
+            symbol: Futures trading pair, e.g. "BTC/USDT:USDT"
+            mode:   "isolated" or "cross"
+
+        Returns:
+            dict: {"symbol": str, "mode": str}
+
+        Raises:
+            NotImplementedError: If called on a spot client.
+            ValueError: If mode is not "isolated" or "cross".
+        """
+        if self._market == "spot":
+            raise NotImplementedError("set_margin_mode() is only available for futures market")
+        if mode not in ("isolated", "cross"):
+            raise ValueError(f"mode must be 'isolated' or 'cross', got: {mode!r}")
+        self._exchange.set_margin_mode(mode, symbol)
+        return {"symbol": symbol, "mode": mode}

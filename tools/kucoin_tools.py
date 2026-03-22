@@ -119,6 +119,141 @@ TOOL_SCHEMAS = [
             "required": ["market", "order_id", "symbol"],
         },
     },
+    {
+        "name": "list_open_orders",
+        "description": "查询当前挂单（未成交订单）列表。可按交易对过滤。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "market": {
+                    "type": "string",
+                    "enum": ["spot", "futures"],
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "交易对，不填则返回所有挂单",
+                },
+            },
+            "required": ["market"],
+        },
+    },
+    {
+        "name": "place_stop_order",
+        "description": (
+            "下止损单（止损市价或止损限价）。"
+            "stop_price 是触发价格；止损限价单还需提供 price（限价）。"
+            "【重要】调用前必须向用户确认并得到明确同意。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "market": {
+                    "type": "string",
+                    "enum": ["spot", "futures"],
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "交易对",
+                },
+                "side": {
+                    "type": "string",
+                    "enum": ["buy", "sell"],
+                },
+                "stop_price": {
+                    "type": "number",
+                    "description": "触发价格，价格达到此值时激活订单",
+                },
+                "order_type": {
+                    "type": "string",
+                    "enum": ["stop_market", "stop_limit"],
+                    "description": "止损市价(stop_market)或止损限价(stop_limit)",
+                },
+                "amount": {
+                    "type": "number",
+                    "description": "下单数量，以基础货币计",
+                },
+                "price": {
+                    "type": "number",
+                    "description": "限价，仅 stop_limit 时填写",
+                },
+            },
+            "required": ["market", "symbol", "side", "stop_price", "order_type", "amount"],
+        },
+    },
+    {
+        "name": "place_tpsl_order",
+        "description": (
+            "合约开仓同时设置止盈/止损价格（市价开仓 + TP/SL）。"
+            "tp_price 和 sl_price 至少提供一个。"
+            "【重要】调用前必须向用户确认并得到明确同意。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "合约交易对，如 BTC/USDT:USDT",
+                },
+                "side": {
+                    "type": "string",
+                    "enum": ["buy", "sell"],
+                    "description": "做多(buy)或做空(sell)",
+                },
+                "amount": {
+                    "type": "number",
+                    "description": "合约张数",
+                },
+                "tp_price": {
+                    "type": "number",
+                    "description": "止盈触发价格（可选）",
+                },
+                "sl_price": {
+                    "type": "number",
+                    "description": "止损触发价格（可选）",
+                },
+            },
+            "required": ["symbol", "side", "amount"],
+        },
+    },
+    {
+        "name": "set_leverage",
+        "description": "设置合约杠杆倍数。仅合约账户可用。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "合约交易对，如 BTC/USDT:USDT",
+                },
+                "leverage": {
+                    "type": "integer",
+                    "description": "杠杆倍数，如 1、5、10、20",
+                    "minimum": 1,
+                    "maximum": 100,
+                },
+            },
+            "required": ["symbol", "leverage"],
+        },
+    },
+    {
+        "name": "set_margin_mode",
+        "description": "设置合约保证金模式（逐仓或全仓）。仅合约账户可用。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "合约交易对，如 BTC/USDT:USDT",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["isolated", "cross"],
+                    "description": "逐仓(isolated)或全仓(cross)",
+                },
+            },
+            "required": ["symbol", "mode"],
+        },
+    },
 ]
 
 
@@ -231,6 +366,114 @@ def handle_cancel_order(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_list_open_orders(clients: dict, tool_input: dict) -> str:
+    market = tool_input["market"]
+    symbol = tool_input.get("symbol")
+    try:
+        orders = clients[market].list_open_orders(symbol)
+        if not orders:
+            return "当前无挂单"
+        lines = [
+            f"{o['symbol']} {o['side']} {o.get('type', '')} "
+            f"数量:{o['amount']} 价格:{o.get('price', '市价')} 订单号:{o['order_id']}"
+            for o in orders
+        ]
+        return f"当前挂单（{len(orders)} 笔）:\n" + "\n".join(lines)
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败，请重试（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_place_stop_order(clients: dict, tool_input: dict) -> str:
+    market = tool_input["market"]
+    symbol = tool_input["symbol"]
+    side = tool_input["side"]
+    stop_price = tool_input["stop_price"]
+    order_type = tool_input["order_type"]
+    amount = tool_input["amount"]
+    price = tool_input.get("price")
+    try:
+        result = clients[market].place_stop_order(symbol, side, stop_price, order_type, amount, price)
+        price_str = f"限价 {result['price']}" if result.get("price") else "市价"
+        return (
+            f"止损单已下\n"
+            f"  订单号: {result['order_id']}\n"
+            f"  {symbol} {side} {order_type} 数量:{result['amount']}\n"
+            f"  触发价: {stop_price}  {price_str}\n"
+            f"  状态: {result['status']}"
+        )
+    except ccxt.InsufficientFunds:
+        return "错误：账户余额不足"
+    except ValueError as e:
+        return f"错误：参数有误 — {e}"
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败，请重试（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_place_tpsl_order(clients: dict, tool_input: dict) -> str:
+    symbol = tool_input["symbol"]
+    side = tool_input["side"]
+    amount = tool_input["amount"]
+    tp_price = tool_input.get("tp_price")
+    sl_price = tool_input.get("sl_price")
+    try:
+        result = clients["futures"].place_tpsl_order(symbol, side, amount, tp_price, sl_price)
+        tp_str = f"止盈:{tp_price}" if tp_price else ""
+        sl_str = f"止损:{sl_price}" if sl_price else ""
+        details = "  ".join(filter(None, [tp_str, sl_str]))
+        return (
+            f"开仓+TP/SL 已设置\n"
+            f"  订单号: {result['order_id']}\n"
+            f"  {symbol} {side} 数量:{result['amount']}\n"
+            f"  {details}\n"
+            f"  状态: {result['status']}"
+        )
+    except NotImplementedError as e:
+        return f"错误：{e}"
+    except ValueError as e:
+        return f"错误：参数有误 — {e}"
+    except ccxt.InsufficientFunds:
+        return "错误：账户余额不足"
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败，请重试（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_set_leverage(clients: dict, tool_input: dict) -> str:
+    symbol = tool_input["symbol"]
+    leverage = tool_input["leverage"]
+    try:
+        result = clients["futures"].set_leverage(symbol, leverage)
+        return f"杠杆已设置：{result['symbol']} {result['leverage']}x"
+    except NotImplementedError as e:
+        return f"错误：{e}"
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败，请重试（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_set_margin_mode(clients: dict, tool_input: dict) -> str:
+    symbol = tool_input["symbol"]
+    mode = tool_input["mode"]
+    mode_cn = "逐仓" if mode == "isolated" else "全仓"
+    try:
+        result = clients["futures"].set_margin_mode(symbol, mode)
+        return f"保证金模式已设置：{result['symbol']} {mode_cn}（{result['mode']}）"
+    except NotImplementedError as e:
+        return f"错误：{e}"
+    except ValueError as e:
+        return f"错误：参数有误 — {e}"
+    except ccxt.NetworkError as e:
+        return f"错误：网络连接失败，请重试（{e}）"
+    except Exception as e:
+        return f"错误：{e}"
+
+
 # ── Handler Dispatch Map ──────────────────────────────────────────────────────
 
 TOOL_HANDLERS = {
@@ -239,6 +482,11 @@ TOOL_HANDLERS = {
     "get_positions": handle_get_positions,
     "place_order": handle_place_order,
     "cancel_order": handle_cancel_order,
+    "list_open_orders": handle_list_open_orders,
+    "place_stop_order": handle_place_stop_order,
+    "place_tpsl_order": handle_place_tpsl_order,
+    "set_leverage": handle_set_leverage,
+    "set_margin_mode": handle_set_margin_mode,
 }
 
 

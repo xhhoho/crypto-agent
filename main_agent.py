@@ -13,7 +13,7 @@ from agent import TradingAgent
 
 BANNER = """
 ╔═══════════════════════════════════════╗
-║     KuCoin Trading Agent  v2          ║
+║     KuCoin Trading Agent  v3          ║
 ║     输入 exit 退出，reset 重置对话     ║
 ╚═══════════════════════════════════════╝
 """
