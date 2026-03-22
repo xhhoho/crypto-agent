@@ -316,6 +316,27 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "send_notification",
+        "description": "通过 Telegram 或飞书发送一条推送通知给用户。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "message": {"type": "string", "description": "通知内容"},
+                "level": {
+                    "type": "string",
+                    "enum": ["INFO", "WARNING", "CRITICAL"],
+                    "description": "通知级别，默认 INFO",
+                },
+            },
+            "required": ["message"],
+        },
+    },
+    {
+        "name": "get_notification_status",
+        "description": "查询通知推送的配置状态（是否已配置 Telegram/飞书）。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
         "name": "set_price_alert",
         "description": (
             "订阅实时价格提醒。价格达到阈值时，终端会立即显示提醒。"
@@ -692,6 +713,31 @@ def handle_get_account_overview(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_send_notification(clients: dict, tool_input: dict) -> str:
+    notifier = clients.get("notifier")
+    if notifier is None:
+        return "错误：Notifier 未初始化"
+    message = tool_input["message"]
+    level = tool_input.get("level", "INFO")
+    result = notifier.send(message, level)
+    if result["sent"] > 0:
+        return f"通知已发送（{result['sent']} 个后端）"
+    reason = result.get("reason", "")
+    errors = result.get("errors", [])
+    if reason == "no backends configured":
+        return "未配置通知后端，请在 .env 中设置 TELEGRAM_BOT_TOKEN 或 FEISHU_WEBHOOK_URL"
+    if reason == "rate limited":
+        return "发送过于频繁，已触发限流（每分钟最多10条）"
+    return f"发送失败: {'; '.join(errors)}" if errors else "发送失败"
+
+
+def handle_get_notification_status(clients: dict, tool_input: dict) -> str:
+    notifier = clients.get("notifier")
+    if notifier is None:
+        return "错误：Notifier 未初始化"
+    return notifier.status()
+
+
 def handle_set_price_alert(clients: dict, tool_input: dict) -> str:
     stream = clients.get("stream")
     if stream is None:
@@ -752,6 +798,8 @@ TOOL_HANDLERS = {
     "get_trade_history": handle_get_trade_history,
     "get_realized_pnl": handle_get_realized_pnl,
     "get_account_overview": handle_get_account_overview,
+    "send_notification": handle_send_notification,
+    "get_notification_status": handle_get_notification_status,
     "set_price_alert": handle_set_price_alert,
     "list_price_alerts": handle_list_price_alerts,
     "cancel_price_alert": handle_cancel_price_alert,
