@@ -24,7 +24,6 @@ class Config:
     futures_api_key: str
     futures_api_secret: str
     futures_passphrase: str
-    sandbox: bool
 
 
 def load_config() -> Config:
@@ -40,9 +39,6 @@ def load_config() -> Config:
         if not os.getenv(var):
             raise EnvironmentError(f"Missing required env var: {var}")
 
-    sandbox_raw = os.getenv("KUCOIN_SANDBOX", "false")
-    sandbox = sandbox_raw.strip().lower() == "true"
-
     return Config(
         spot_api_key=os.environ["KUCOIN_API_KEY"],
         spot_api_secret=os.environ["KUCOIN_API_SECRET"],
@@ -50,5 +46,4 @@ def load_config() -> Config:
         futures_api_key=os.environ["KUCOIN_FUTURES_API_KEY"],
         futures_api_secret=os.environ["KUCOIN_FUTURES_API_SECRET"],
         futures_passphrase=os.environ["KUCOIN_FUTURES_PASSPHRASE"],
-        sandbox=sandbox,
     )

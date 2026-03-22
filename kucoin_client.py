@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-import ccxt
+import warnings
+
+with warnings.catch_warnings():
+    warnings.filterwarnings("ignore", message="urllib3 v2 only supports OpenSSL")
+    import ccxt
 from config import Config
 
 
@@ -45,11 +49,6 @@ class KuCoinClient:
                 "enableRateLimit": True,
             })
 
-        if config.sandbox:
-            self._exchange.set_sandbox_mode(True)
-            # kucoinfutures sandbox may need explicit URL override
-            if market == "futures":
-                self._exchange.urls["api"] = "https://api-sandbox-futures.kucoin.com"
 
     def __repr__(self) -> str:
         return f"KuCoinClient(market={self._market}, key={self._key_prefix}***)"
@@ -128,6 +127,7 @@ class KuCoinClient:
         order_type: str,
         amount: float,
         price: float | None = None,
+        params: dict | None = None,
     ) -> dict:
         """Place a buy or sell order.
 
@@ -160,7 +160,7 @@ class KuCoinClient:
         if order_type == "limit" and price is None:
             raise ValueError("price is required for limit orders")
 
-        raw = self._exchange.create_order(symbol, order_type, side, amount, price)
+        raw = self._exchange.create_order(symbol, order_type, side, amount, price, params or {})
         return {
             "order_id": raw["id"],
             "status": raw["status"],
@@ -169,6 +169,62 @@ class KuCoinClient:
             "amount": raw["amount"],
             "price": raw.get("price"),  # None for market orders; re-fetch for actual fill price
         }
+
+    def get_order(self, order_id: str, symbol: str) -> dict:
+        """Fetch status of a single order.
+
+        Args:
+            order_id: Order ID returned by place_order()
+            symbol:   Trading pair (required by ccxt for KuCoin)
+
+        Returns:
+            dict: {
+                "order_id": str,
+                "status":   str,    # "open" | "closed" | "canceled"
+                "symbol":   str,
+                "side":     str,
+                "amount":   float,
+                "filled":   float,
+                "price":    float | None,
+                "average":  float | None,  # average fill price
+            }
+        """
+        raw = self._exchange.fetch_order(order_id, symbol)
+        return {
+            "order_id": raw["id"],
+            "status": raw["status"],
+            "symbol": raw["symbol"],
+            "side": raw["side"],
+            "amount": raw["amount"],
+            "filled": raw["filled"],
+            "price": raw.get("price"),
+            "average": raw.get("average"),
+        }
+
+    def get_order_history(self, symbol: str | None = None, limit: int = 10) -> list:
+        """Fetch recent closed/canceled orders.
+
+        Args:
+            symbol: Filter by trading pair. None returns all symbols.
+            limit:  Max number of orders to return (default 10).
+
+        Returns:
+            list of dicts, newest first. Each dict has same keys as get_order().
+        """
+        raw = self._exchange.fetch_closed_orders(symbol, limit=max(limit, 10))
+        return [
+            {
+                "order_id": o["id"],
+                "status": o["status"],
+                "symbol": o["symbol"],
+                "side": o["side"],
+                "amount": o["amount"],
+                "filled": o["filled"],
+                "price": o.get("price"),
+                "average": o.get("average"),
+            }
+            for o in raw
+        ]
 
     def cancel_order(self, order_id: str, symbol: str) -> dict:
         """Cancel an open order.

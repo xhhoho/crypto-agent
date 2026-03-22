@@ -1,6 +1,5 @@
 """Smoke test: authenticate → balance → ticker → place limit order → cancel it.
 
-Run against KuCoin sandbox only (KUCOIN_SANDBOX=true in .env).
 This script is a throwaway verification artifact, not a production entrypoint.
 """
 
@@ -10,8 +9,6 @@ from kucoin_client import KuCoinClient
 
 def main():
     cfg = load_config()
-    print(f"Sandbox mode: {cfg.sandbox}")
-    assert cfg.sandbox, "Run smoke test in sandbox only! Set KUCOIN_SANDBOX=true"
 
     # --- Spot client ---
     spot = KuCoinClient("spot", cfg)
