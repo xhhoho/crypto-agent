@@ -5,6 +5,7 @@ import anthropic
 from config import Config
 from kucoin_client import KuCoinClient
 from notifier import Notifier
+from persistence import PersistenceStore
 from risk_manager import RiskManager, RiskViolationError
 from stream import KuCoinStream
 from system_prompt import SYSTEM_PROMPT
@@ -25,12 +26,14 @@ class TradingAgent:
         self._stream = KuCoinStream(config)
         self._notifier = Notifier()
         self._risk = RiskManager()
+        self._store = PersistenceStore()
         self._kucoin_clients = {
             "spot": KuCoinClient(market="spot", config=config),
             "futures": KuCoinClient(market="futures", config=config),
             "stream": self._stream,
             "notifier": self._notifier,
             "risk": self._risk,
+            "store": self._store,
         }
 
     def start_stream(self) -> None:
@@ -48,6 +51,7 @@ class TradingAgent:
         calls, they are executed and fed back until Claude returns a text reply.
         """
         self._messages.append({"role": "user", "content": user_input})
+        self._store.log_message("user", user_input)
 
         while True:
             response = self._client.messages.create(
@@ -61,7 +65,9 @@ class TradingAgent:
             self._messages.append({"role": "assistant", "content": response.content})
 
             if response.stop_reason == "end_turn":
-                return self._extract_text(response.content)
+                reply = self._extract_text(response.content)
+                self._store.log_message("assistant", reply)
+                return reply
 
             if response.stop_reason == "tool_use":
                 tool_results = []
@@ -96,11 +102,17 @@ class TradingAgent:
             except RiskViolationError as e:
                 return f"🚫 风控拦截：{e}"
 
-        return execute_tool(
+        result = execute_tool(
             tool_name=tool_name,
             tool_input=tool_input,
             clients=self._kucoin_clients,
         )
+
+        # Persist successful place_order calls
+        if tool_name in ORDER_TOOLS and not result.startswith("错误"):
+            self._store.log_trade({**tool_input, "tool": tool_name, "result": result[:120]})
+
+        return result
 
     def reset(self) -> None:
         """Clear conversation history to start a fresh session."""

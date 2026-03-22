@@ -316,6 +316,45 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "get_trade_summary",
+        "description": "统计最近 N 天的本地交易记录：笔数、买卖比例、涉及交易对。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "统计天数，默认7", "default": 7},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "get_recent_conversation",
+        "description": "回顾最近的对话历史（本地持久化记录）。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "description": "返回条数，默认20", "default": 20},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "get_memory",
+        "description": "查看 Agent 的持久化记忆（用户偏好、常用交易对等）。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "set_memory",
+        "description": "在 Agent 记忆中保存一个键值对，跨会话持久化。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string", "description": "记忆键名"},
+                "value": {"description": "记忆内容（字符串、数字或列表）"},
+            },
+            "required": ["key", "value"],
+        },
+    },
+    {
         "name": "get_risk_status",
         "description": "查询当前风控状态：熔断器是否触发、当日亏损、连续亏损次数、各项限额。",
         "input_schema": {"type": "object", "properties": {}, "required": []},
@@ -731,6 +770,54 @@ def handle_get_account_overview(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_get_trade_summary(clients: dict, tool_input: dict) -> str:
+    store = clients.get("store")
+    if store is None:
+        return "错误：持久化存储未初始化"
+    days = tool_input.get("days", 7)
+    s = store.get_trade_summary(days)
+    if s["total"] == 0:
+        return f"最近 {days} 天无本地交易记录"
+    return (
+        f"最近 {days} 天交易统计:\n"
+        f"  总计 {s['total']} 笔（买 {s['buys']} 卖 {s['sells']}）\n"
+        f"  涉及交易对: {', '.join(s['symbols']) or '无'}"
+    )
+
+
+def handle_get_recent_conversation(clients: dict, tool_input: dict) -> str:
+    store = clients.get("store")
+    if store is None:
+        return "错误：持久化存储未初始化"
+    limit = tool_input.get("limit", 20)
+    msgs = store.get_recent_messages(days=1, limit=limit)
+    if not msgs:
+        return "无历史对话记录"
+    lines = [f"[{m['timestamp'][:16]}] {m['role']}: {m['content'][:80]}" for m in msgs]
+    return "\n".join(lines)
+
+
+def handle_get_memory(clients: dict, tool_input: dict) -> str:
+    store = clients.get("store")
+    if store is None:
+        return "错误：持久化存储未初始化"
+    mem = store.get_memory()
+    if not mem:
+        return "记忆为空"
+    lines = [f"  {k}: {v}" for k, v in mem.items()]
+    return "Agent 记忆:\n" + "\n".join(lines)
+
+
+def handle_set_memory(clients: dict, tool_input: dict) -> str:
+    store = clients.get("store")
+    if store is None:
+        return "错误：持久化存储未初始化"
+    key = tool_input["key"]
+    value = tool_input["value"]
+    store.set_memory(key, value)
+    return f"已记住: {key} = {value}"
+
+
 def handle_get_risk_status(clients: dict, tool_input: dict) -> str:
     risk = clients.get("risk")
     if risk is None:
@@ -852,6 +939,10 @@ TOOL_HANDLERS = {
     "get_trade_history": handle_get_trade_history,
     "get_realized_pnl": handle_get_realized_pnl,
     "get_account_overview": handle_get_account_overview,
+    "get_trade_summary": handle_get_trade_summary,
+    "get_recent_conversation": handle_get_recent_conversation,
+    "get_memory": handle_get_memory,
+    "set_memory": handle_set_memory,
     "get_risk_status": handle_get_risk_status,
     "resume_trading": handle_resume_trading,
     "emergency_close_all": handle_emergency_close_all,
