@@ -5,6 +5,7 @@ import anthropic
 from config import Config
 from kucoin_client import KuCoinClient
 from notifier import Notifier
+from risk_manager import RiskManager, RiskViolationError
 from stream import KuCoinStream
 from system_prompt import SYSTEM_PROMPT
 from tools.kucoin_tools import TOOL_SCHEMAS, execute_tool
@@ -23,11 +24,13 @@ class TradingAgent:
         self._messages: list[dict] = []
         self._stream = KuCoinStream(config)
         self._notifier = Notifier()
+        self._risk = RiskManager()
         self._kucoin_clients = {
             "spot": KuCoinClient(market="spot", config=config),
             "futures": KuCoinClient(market="futures", config=config),
             "stream": self._stream,
             "notifier": self._notifier,
+            "risk": self._risk,
         }
 
     def start_stream(self) -> None:
@@ -64,11 +67,7 @@ class TradingAgent:
                 tool_results = []
                 for block in response.content:
                     if block.type == "tool_use":
-                        result = execute_tool(
-                            tool_name=block.name,
-                            tool_input=block.input,
-                            clients=self._kucoin_clients,
-                        )
+                        result = self._execute_with_risk(block.name, block.input)
                         tool_results.append({
                             "type": "tool_result",
                             "tool_use_id": block.id,
@@ -78,6 +77,30 @@ class TradingAgent:
                 continue
 
             return f"[意外停止: {response.stop_reason}]"
+
+    def _execute_with_risk(self, tool_name: str, tool_input: dict) -> str:
+        """Execute a tool call, running risk checks for order tools."""
+        ORDER_TOOLS = {"place_order", "place_stop_order", "place_tpsl_order"}
+        if tool_name in ORDER_TOOLS:
+            try:
+                market = tool_input.get("market", "futures" if tool_name == "place_tpsl_order" else "spot")
+                self._risk.check_order(
+                    market=market,
+                    symbol=tool_input.get("symbol", ""),
+                    side=tool_input.get("side", "buy"),
+                    order_type=tool_input.get("order_type", "market"),
+                    amount=tool_input.get("amount", 0),
+                    price=tool_input.get("price"),
+                    clients=self._kucoin_clients,
+                )
+            except RiskViolationError as e:
+                return f"🚫 风控拦截：{e}"
+
+        return execute_tool(
+            tool_name=tool_name,
+            tool_input=tool_input,
+            clients=self._kucoin_clients,
+        )
 
     def reset(self) -> None:
         """Clear conversation history to start a fresh session."""

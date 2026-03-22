@@ -316,6 +316,24 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "get_risk_status",
+        "description": "查询当前风控状态：熔断器是否触发、当日亏损、连续亏损次数、各项限额。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "resume_trading",
+        "description": "手动重置熔断器，恢复交易。熔断后必须显式调用此工具才能继续下单。",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "emergency_close_all",
+        "description": (
+            "紧急一键清仓：撤销所有挂单，平掉所有合约持仓。"
+            "【极其危险】调用前必须向用户确认并得到明确同意。"
+        ),
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
         "name": "send_notification",
         "description": "通过 Telegram 或飞书发送一条推送通知给用户。",
         "input_schema": {
@@ -713,6 +731,42 @@ def handle_get_account_overview(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_get_risk_status(clients: dict, tool_input: dict) -> str:
+    risk = clients.get("risk")
+    if risk is None:
+        return "错误：RiskManager 未初始化"
+    s = risk.get_status()
+    cb = "🔴 已触发" if s["circuit_broken"] else "🟢 正常"
+    lines = [
+        f"熔断器: {cb}",
+        f"当日亏损: {s['session_loss_usdt']} USDT / 上限 {s['max_session_loss_usdt']} USDT",
+        f"连续亏损: {s['consecutive_losses']} 次 / 上限 {s['max_consecutive_losses']} 次",
+        f"单仓上限: {s['max_position_pct']}% 总资金",
+        f"品种白名单: {s['symbol_whitelist'] or '不限'}",
+    ]
+    if s["circuit_broken"]:
+        lines.append(f"熔断原因: {s['circuit_reason']}")
+    return "\n".join(lines)
+
+
+def handle_resume_trading(clients: dict, tool_input: dict) -> str:
+    risk = clients.get("risk")
+    if risk is None:
+        return "错误：RiskManager 未初始化"
+    risk.resume()
+    return "熔断器已重置，交易已恢复"
+
+
+def handle_emergency_close_all(clients: dict, tool_input: dict) -> str:
+    risk = clients.get("risk")
+    if risk is None:
+        return "错误：RiskManager 未初始化"
+    actions = risk.emergency_close_all(clients)
+    if not actions:
+        return "无需操作（无挂单、无持仓）"
+    return "紧急清仓完成:\n" + "\n".join(f"  {a}" for a in actions)
+
+
 def handle_send_notification(clients: dict, tool_input: dict) -> str:
     notifier = clients.get("notifier")
     if notifier is None:
@@ -798,6 +852,9 @@ TOOL_HANDLERS = {
     "get_trade_history": handle_get_trade_history,
     "get_realized_pnl": handle_get_realized_pnl,
     "get_account_overview": handle_get_account_overview,
+    "get_risk_status": handle_get_risk_status,
+    "resume_trading": handle_resume_trading,
+    "emergency_close_all": handle_emergency_close_all,
     "send_notification": handle_send_notification,
     "get_notification_status": handle_get_notification_status,
     "set_price_alert": handle_set_price_alert,
