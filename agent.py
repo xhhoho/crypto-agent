@@ -4,6 +4,7 @@ import os
 import anthropic
 from config import Config
 from kucoin_client import KuCoinClient
+from stream import KuCoinStream
 from system_prompt import SYSTEM_PROMPT
 from tools.kucoin_tools import TOOL_SCHEMAS, execute_tool
 
@@ -19,10 +20,20 @@ class TradingAgent:
         self._client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
         self._model = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6")
         self._messages: list[dict] = []
+        self._stream = KuCoinStream(config)
         self._kucoin_clients = {
             "spot": KuCoinClient(market="spot", config=config),
             "futures": KuCoinClient(market="futures", config=config),
+            "stream": self._stream,
         }
+
+    def start_stream(self) -> None:
+        """Start the background WebSocket stream."""
+        self._stream.start()
+
+    def stop_stream(self) -> None:
+        """Stop the background WebSocket stream."""
+        self._stream.stop()
 
     def chat(self, user_input: str) -> str:
         """Send a user message and return the assistant's reply.

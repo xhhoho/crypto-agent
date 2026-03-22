@@ -254,6 +254,55 @@ TOOL_SCHEMAS = [
             "required": ["symbol", "mode"],
         },
     },
+    {
+        "name": "set_price_alert",
+        "description": (
+            "订阅实时价格提醒。价格达到阈值时，终端会立即显示提醒。"
+            "direction='above' 表示价格涨到 price 时通知；direction='below' 表示跌到 price 时通知。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "交易对，现货如 BTC/USDT，合约如 BTC/USDT:USDT",
+                },
+                "price": {
+                    "type": "number",
+                    "description": "触发价格",
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": ["above", "below"],
+                    "description": "above=涨到此价时提醒，below=跌到此价时提醒",
+                },
+            },
+            "required": ["symbol", "price", "direction"],
+        },
+    },
+    {
+        "name": "list_price_alerts",
+        "description": "列出所有当前价格提醒及其状态（等待中/已触发）。",
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+        },
+    },
+    {
+        "name": "cancel_price_alert",
+        "description": "取消一个价格提醒（按 ID）。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "alert_id": {
+                    "type": "integer",
+                    "description": "提醒 ID，由 set_price_alert 返回",
+                },
+            },
+            "required": ["alert_id"],
+        },
+    },
 ]
 
 
@@ -474,6 +523,48 @@ def handle_set_margin_mode(clients: dict, tool_input: dict) -> str:
         return f"错误：{e}"
 
 
+def handle_set_price_alert(clients: dict, tool_input: dict) -> str:
+    stream = clients.get("stream")
+    if stream is None:
+        return "错误：实时数据流未启动"
+    symbol = tool_input["symbol"]
+    price = tool_input["price"]
+    direction = tool_input["direction"]
+    direction_cn = "上涨至" if direction == "above" else "下跌至"
+    try:
+        alert_id = stream.add_price_alert(symbol, price, direction)
+        return (
+            f"价格提醒已设置 [ID:{alert_id}]\n"
+            f"  {symbol} {direction_cn} {price:.2f} 时通知\n"
+            f"  实时监控已启动，触发时终端会立即显示提醒"
+        )
+    except ValueError as e:
+        return f"错误：参数有误 — {e}"
+    except Exception as e:
+        return f"错误：{e}"
+
+
+def handle_list_price_alerts(clients: dict, tool_input: dict) -> str:
+    stream = clients.get("stream")
+    if stream is None:
+        return "错误：实时数据流未启动"
+    alerts = stream.list_alerts()
+    if not alerts:
+        return "当前无价格提醒"
+    return "当前价格提醒:\n" + "\n".join(f"  {a.describe()}" for a in alerts)
+
+
+def handle_cancel_price_alert(clients: dict, tool_input: dict) -> str:
+    stream = clients.get("stream")
+    if stream is None:
+        return "错误：实时数据流未启动"
+    alert_id = tool_input["alert_id"]
+    removed = stream.remove_alert(alert_id)
+    if removed:
+        return f"价格提醒 [{alert_id}] 已取消"
+    return f"错误：未找到 ID 为 {alert_id} 的提醒"
+
+
 # ── Handler Dispatch Map ──────────────────────────────────────────────────────
 
 TOOL_HANDLERS = {
@@ -487,6 +578,9 @@ TOOL_HANDLERS = {
     "place_tpsl_order": handle_place_tpsl_order,
     "set_leverage": handle_set_leverage,
     "set_margin_mode": handle_set_margin_mode,
+    "set_price_alert": handle_set_price_alert,
+    "list_price_alerts": handle_list_price_alerts,
+    "cancel_price_alert": handle_cancel_price_alert,
 }
 
 
