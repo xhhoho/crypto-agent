@@ -28,7 +28,11 @@ RESET_COMMANDS = {"reset", "重置"}
 
 
 def main() -> None:
-    exchange = os.getenv("TRADING_EXCHANGE", "kucoin").lower()
+    exchange = os.getenv("TRADING_EXCHANGE", "").lower()
+    if not exchange:
+        raise EnvironmentError(
+            "Missing TRADING_EXCHANGE in .env (supported: kucoin, binance, bybit, okx)"
+        )
     exchange_display = _EXCHANGE_DISPLAY.get(exchange, exchange.upper())
 
     config = load_exchange_config(exchange)
