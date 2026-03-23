@@ -75,7 +75,7 @@ class AutonomousAgent:
         self._clients = clients
         self._state = "idle"
         self._rules: list[dict] = []
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._scheduler: Any = None
         self._running = False
         self._next_rule_id = 1
