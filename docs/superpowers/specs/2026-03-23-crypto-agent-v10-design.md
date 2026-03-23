@@ -1,87 +1,186 @@
-# Design: KuCoin Trading Agent v10 — MCP Server
+# Design: Crypto Trading Agent v10 — MCP Server
 
 **Date:** 2026-03-23
-**Status:** DRAFT
+**Status:** APPROVED
 
 ---
 
 ## Goal
 
-把整个 Agent 暴露为标准 MCP 工具服务，其他 Agent（Claude Desktop、Claude Code、任意 MCP 客户端）可以调用。
+Expose the trading agent as a standard MCP (Model Context Protocol) tool service. Any MCP-compatible client — Claude Desktop, Claude Code, Cursor, or custom agents — can call trading functions directly.
 
 ---
 
-## 暴露的工具层级
+## Scope
 
-两个层级，调用方按需选择：
+**In scope:**
+- `mcp_server.py` — FastMCP server with 12 core tools + `analyze_and_trade`
+- Dual transport: stdio (local) and streamable-http (remote), selected via CLI args
+- MCP-specific system prompt variant (skip confirmation, direct execution)
+- Unit tests for tool dispatch and argument parsing
+- English tool descriptions for MCP ecosystem compatibility
 
-**低层（原子操作）** — 直接映射现有 KuCoinClient 方法：
-- `get_balance`, `get_ticker`, `get_positions`
-- `place_order`, `cancel_order`, `list_open_orders`
-- `get_fills`, `get_account_overview`
-- `get_risk_status`
-
-**高层（自然语言）**：
-- `analyze_and_trade(instruction: str)` — 传入自然语言，Agent 自主决策执行
-  - 例：`"BTC 刚突破阻力位，考虑做多 0.01"`
-  - Agent 会查当前价格、检查风控、确认后执行
+**Out of scope:**
+- MCP Resource and Prompt primitives (YAGNI — add when needed)
+- HTTP authentication (rely on network-level controls: firewall / VPN / SSH tunnel)
+- Changes to existing `exchange_tools.py` or `agent.py` internals
 
 ---
 
 ## Architecture
 
 ```
-外部 Agent / Claude Desktop
-    ↓ MCP 协议
+Claude Desktop / Claude Code / any MCP client
+    ↓ MCP protocol (stdio or HTTP)
 mcp_server.py (FastMCP)
-    ↓
-TradingAgent（复用现有 agent.py 逻辑）
-    ↓
-KuCoinClient + RiskManager + Notifier
+    ├── 12 core Tools  →  execute_tool()  →  ExchangeClient
+    ├── analyze_and_trade  →  TradingAgent.chat()
+    └── place_order etc  →  _execute_with_risk()  →  RiskManager  →  ExchangeClient
 ```
 
----
-
-## 关键设计决策
-
-**认证**：MCP Server 运行在本地（stdio 模式），不需要 HTTP auth。如需远程访问，用 SSH 隧道。
-
-**安全**：`place_order` 等破坏性工具仍需经过 RiskManager，外部调用不绕过风控。
-
-**`analyze_and_trade`**：内部启动一次 TradingAgent.chat()，把结果返回给调用方。风控仍然生效。
-
-**运行方式**：stdio 模式（标准 MCP 协议），配置在 Claude Desktop 的 `claude_desktop_config.json`。
+**Key points:**
+- `mcp_server.py` is the only new file; all existing modules are reused
+- All order tools go through `_execute_with_risk()` — risk management cannot be bypassed
+- `analyze_and_trade` delegates to `TradingAgent.chat()`, which has full risk checks internally
+- Query tools delegate directly to `execute_tool()` — no risk checks needed
 
 ---
 
-## 依赖
+## Exposed Tools (12 + 1)
 
+| Tool | Type | Risk Check |
+|------|------|------------|
+| `get_balance` | Query | No |
+| `get_ticker` | Query | No |
+| `get_positions` | Query | No |
+| `get_account_overview` | Query | No |
+| `list_open_orders` | Query | No |
+| `get_fills` | Query | No |
+| `get_risk_status` | Query | No |
+| `place_order` | Trade | RiskManager |
+| `cancel_order` | Trade | No |
+| `place_stop_order` | Trade | RiskManager |
+| `emergency_close_all` | Trade | RiskManager |
+| `send_notification` | Action | Rate limit |
+| `analyze_and_trade` | High-level | Full risk chain |
+
+All tool descriptions are in English for MCP ecosystem compatibility.
+
+---
+
+## Transport & Configuration
+
+**Dual-mode startup:**
+
+```bash
+# Local mode (Claude Desktop / Claude Code subprocess)
+python mcp_server.py
+
+# Remote mode (VPS deployment)
+python mcp_server.py --http --port 8000
 ```
-mcp>=1.0.0   # Anthropic 官方 MCP Python SDK
-```
 
----
+Implementation: `argparse` parses CLI args, passes transport type to `mcp.run()`.
 
-## 新增文件
-
-- `mcp_server.py` — MCP Server 入口
-
-## 不新增 agent tools
-
-MCP Server 是对外暴露的接口，不是 Agent 内部工具。
-
----
-
-## Claude Desktop 配置示例
+**Client configuration — local (stdio):**
 
 ```json
 {
   "mcpServers": {
-    "kucoin-trading": {
+    "crypto-trading": {
       "command": "python",
-      "args": ["/path/to/crypto-agent/mcp_server.py"],
-      "env": {}
+      "args": ["/path/to/mcp_server.py"],
+      "env": { "TRADING_EXCHANGE": "kucoin" }
     }
   }
 }
 ```
+
+**Client configuration — remote (HTTP):**
+
+```json
+{
+  "mcpServers": {
+    "crypto-trading": {
+      "url": "http://your-server:8000/mcp"
+    }
+  }
+}
+```
+
+**Authentication:** Not implemented in v10. Rely on network-level controls (firewall, VPN, SSH tunnel). Auth is a future enhancement.
+
+---
+
+## Security Model
+
+1. **Risk management cannot be bypassed** — `place_order`, `place_stop_order`, `emergency_close_all` all go through `_execute_with_risk()`. MCP callers and CLI users are subject to the same RiskManager constraints.
+
+2. **No confirmation step** — MCP callers are treated as authorized agents. No interactive confirmation is required. RiskManager is the sole guardrail.
+
+3. **MCP system prompt variant** — `system_prompt.py` gets a new function `get_mcp_system_prompt(exchange)`:
+   - Removes "must confirm with user before executing" safety rules
+   - Adds "you are called by another agent via MCP, execute instructions directly, risk management is handled by RiskManager"
+   - Used only by `analyze_and_trade` internally
+
+---
+
+## Error Handling
+
+- Tool execution failure → returns error string (consistent with existing `exchange_tools.py`), never raises
+- Risk blocked → returns `"Risk blocked: ..."` string
+- Exchange API error → returns specific error message
+- MCP protocol errors (missing params, etc.) → handled by FastMCP framework
+
+---
+
+## File Map
+
+| File | Action | Responsibility |
+|------|--------|----------------|
+| `mcp_server.py` | Create | FastMCP server, 13 tools, argparse dual transport |
+| `system_prompt.py` | Modify | Add `get_mcp_system_prompt(exchange)` |
+| `requirements.txt` | Modify | Add `mcp>=1.0.0` |
+| `tests/unit/test_mcp_server.py` | Create | Unit tests for tool dispatch and arg parsing |
+| `README.md` | Modify | Add MCP Server usage section |
+
+**No changes to:** `agent.py`, `exchange_client.py`, `exchange_tools.py`, `risk_manager.py`, or other existing files.
+
+---
+
+## Testing Strategy
+
+**Unit tests (`tests/unit/test_mcp_server.py`):**
+- Verify all 13 MCP tool functions exist and are callable
+- Mock `execute_tool` and `_execute_with_risk`, verify correct argument passing
+- Verify query tools do not go through risk checks; trade tools do
+- Verify `analyze_and_trade` delegates to `TradingAgent.chat()`
+- Verify CLI argument parsing (`--http`, `--port`)
+
+**Manual integration tests:**
+- stdio: send JSON-RPC `initialize` request, verify valid response
+- HTTP: `curl` to verify server starts and responds
+
+**Not tested:**
+- FastMCP framework internals (third-party responsibility)
+- ExchangeClient / RiskManager (already have independent test suites)
+
+---
+
+## Dependencies
+
+```
+mcp>=1.0.0   # Anthropic official MCP Python SDK (includes FastMCP)
+```
+
+---
+
+## Success Criteria
+
+- `python mcp_server.py` starts in stdio mode without errors
+- `python mcp_server.py --http --port 8000` starts HTTP server
+- MCP `initialize` handshake returns valid JSON-RPC response
+- All 13 tools discoverable via `tools/list`
+- `place_order` through MCP triggers RiskManager checks
+- `analyze_and_trade` routes through `TradingAgent.chat()` with MCP system prompt
+- Unit tests pass with full coverage of tool dispatch logic
