@@ -78,13 +78,13 @@ See [`.env.example`](.env.example) for the full template.
 ## Usage
 
 ```
-你: 查询BTC现货余额
-你: 以84000限价买0.001 BTC
-你: 设置规则：BTC跌破80000时买入0.001
-你: 查看当前持仓
-你: 显示未成交订单
-你: reset    # 清除对话历史
-你: exit     # 退出
+You: Check BTC spot balance
+You: Buy 0.001 BTC at limit price 84000
+You: Set a rule: buy 0.001 BTC when price drops below 80000
+You: Show current positions
+You: Show open orders
+You: reset    # clear conversation history
+You: exit     # quit
 ```
 
 ## Project Structure
