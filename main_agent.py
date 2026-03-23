@@ -16,13 +16,6 @@ import os
 from config import load_exchange_config
 from agent import TradingAgent
 
-_EXCHANGE_DISPLAY = {
-    "kucoin": "KuCoin",
-    "binance": "Binance",
-    "bybit": "Bybit",
-    "okx": "OKX",
-}
-
 EXIT_COMMANDS = {"exit", "quit", "q", "退出"}
 RESET_COMMANDS = {"reset", "重置"}
 
@@ -33,15 +26,13 @@ def main() -> None:
         raise EnvironmentError(
             "Missing TRADING_EXCHANGE in .env (supported: kucoin, binance, bybit, okx)"
         )
-    exchange_display = _EXCHANGE_DISPLAY.get(exchange, exchange.upper())
-
     config = load_exchange_config(exchange)
     agent = TradingAgent(config, exchange)
     agent.start_stream()
 
-    banner = f"""
+    banner = """
 ╔════════════════════════════════════════════╗
-║     {exchange_display} Trading Agent  v13              ║
+║     Crypto Trading Agent  v13             ║
 ║     输入 exit 退出，reset 重置对话          ║
 ║     支持实时价格提醒 + 自主执行规则         ║
 ╚════════════════════════════════════════════╝
