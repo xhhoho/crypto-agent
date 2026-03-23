@@ -101,6 +101,7 @@ crypto-agent/
 ├── persistence.py       # SQLite conversation + trade log
 ├── notifier.py          # Telegram / Feishu notifications
 ├── system_prompt.py     # Agent system prompt
+├── mcp_server.py        # MCP Server (stdio + HTTP)
 ├── tools/
 │   └── exchange_tools.py  # Tool schemas and handlers
 ├── tests/
@@ -129,6 +130,61 @@ pytest -m integration
 # All tests
 pytest -m ""
 ```
+
+## MCP Server
+
+The agent can run as an MCP (Model Context Protocol) server, allowing Claude Desktop, Claude Code, or any MCP-compatible client to call trading tools directly.
+
+**Start the server:**
+
+```bash
+# Local mode (stdio — for Claude Desktop / Claude Code)
+python mcp_server.py
+
+# Remote mode (HTTP — for VPS deployment)
+python mcp_server.py --http --port 8000
+```
+
+**Configure in Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "crypto-trading": {
+      "command": "python",
+      "args": ["/absolute/path/to/mcp_server.py"],
+      "env": {
+        "TRADING_EXCHANGE": "kucoin",
+        "ANTHROPIC_API_KEY": "sk-..."
+      }
+    }
+  }
+}
+```
+
+**Available tools (19):**
+
+| Tool | Description |
+|------|-------------|
+| `get_balance` | Query account balance |
+| `get_ticker` | Get real-time ticker |
+| `get_positions` | Get futures positions |
+| `get_account_overview` | Account equity and margin |
+| `list_open_orders` | List unfilled orders |
+| `get_fills` | Recent trade fills |
+| `get_order` | Order details by ID |
+| `get_realized_pnl` | Futures realized PnL |
+| `get_risk_status` | Risk management status |
+| `place_order` | Place market/limit order |
+| `place_stop_order` | Place stop-loss order |
+| `place_tpsl_order` | Open position with TP/SL |
+| `cancel_order` | Cancel an open order |
+| `set_leverage` | Set futures leverage |
+| `set_margin_mode` | Set margin mode |
+| `resume_trading` | Reset circuit breaker |
+| `emergency_close_all` | Emergency close all positions |
+| `send_notification` | Send Telegram/Feishu notification |
+| `analyze_and_trade` | Natural language trading instruction |
 
 ## Risk Management
 
