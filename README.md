@@ -101,8 +101,6 @@ crypto-agent/
 ├── persistence.py       # SQLite conversation + trade log
 ├── notifier.py          # Telegram / Feishu notifications
 ├── system_prompt.py     # Agent system prompt
-├── strategy.py          # Strategy engine (DCA, grid, trend, mean-reversion)
-├── indicators.py        # Technical indicators (RSI, MA, Bollinger Bands)
 ├── tools/
 │   └── exchange_tools.py  # Tool schemas and handlers
 ├── tests/
@@ -110,6 +108,7 @@ crypto-agent/
 │   └── integration/     # Integration tests (requires live API keys)
 ├── requirements.txt
 ├── requirements-dev.txt
+├── risk_config.example.yaml  # Risk limits template (copy to risk_config.yaml)
 └── .env.example
 ```
 

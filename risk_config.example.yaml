@@ -1,0 +1,35 @@
+# Risk Management Configuration
+# All limits apply per-session unless noted. Edit and save — hot-reloaded on next order.
+
+# ── Pre-order validation ──────────────────────────────────────────────────────
+
+# Maximum position size as % of total spot USDT balance (0–100)
+max_position_pct: 20.0
+
+# Maximum number of open orders at once (spot + futures combined)
+max_open_orders: 10
+
+# Maximum number of open futures positions at once
+max_open_positions: 5
+
+# Allowed symbols (empty list = all symbols allowed)
+# Example: ["BTC/USDT", "ETH/USDT", "BTC/USDT:USDT"]
+symbol_whitelist: []
+
+# Minimum order size in USDT (prevents dust orders)
+min_order_usdt: 1.0
+
+# ── Session circuit breakers ──────────────────────────────────────────────────
+
+# Maximum cumulative loss in USDT for this session before circuit breaker fires
+# Set to 0 to disable
+max_session_loss_usdt: 500.0
+
+# Maximum number of consecutive losing trades before circuit breaker fires
+# Set to 0 to disable
+max_consecutive_losses: 5
+
+# ── Emergency controls ────────────────────────────────────────────────────────
+
+# Whether emergency_close_all() is enabled (set to false to require manual intervention)
+emergency_close_enabled: true
