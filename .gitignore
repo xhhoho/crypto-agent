@@ -6,3 +6,6 @@ __pycache__/
 .venv/
 .claude/
 data/
+.coverage
+.pytest_cache/
+htmlcov/
