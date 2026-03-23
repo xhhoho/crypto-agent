@@ -9,7 +9,7 @@ from exchange_stream import ExchangeStream
 from notifier import Notifier
 from persistence import PersistenceStore
 from risk_manager import RiskManager, RiskViolationError
-from system_prompt import get_system_prompt
+from system_prompt import get_system_prompt, get_mcp_system_prompt
 from tools.exchange_tools import TOOL_SCHEMAS, execute_tool
 
 
@@ -87,6 +87,44 @@ class TradingAgent:
                 continue
 
             return f"[意外停止: {response.stop_reason}]"
+
+    def mcp_chat(self, instruction: str) -> str:
+        """Handle a single MCP instruction — stateless, no shared history.
+
+        Uses the MCP system prompt (no confirmation rules). Each call starts
+        with a fresh message list so concurrent/sequential MCP calls don't
+        leak state.
+        """
+        messages = [{"role": "user", "content": instruction}]
+
+        while True:
+            response = self._client.messages.create(
+                model=self._model,
+                max_tokens=4096,
+                system=get_mcp_system_prompt(self._exchange),
+                tools=TOOL_SCHEMAS,
+                messages=messages,
+            )
+
+            messages.append({"role": "assistant", "content": response.content})
+
+            if response.stop_reason == "end_turn":
+                return self._extract_text(response.content)
+
+            if response.stop_reason == "tool_use":
+                tool_results = []
+                for block in response.content:
+                    if block.type == "tool_use":
+                        result = self._execute_with_risk(block.name, block.input)
+                        tool_results.append({
+                            "type": "tool_result",
+                            "tool_use_id": block.id,
+                            "content": result,
+                        })
+                messages.append({"role": "user", "content": tool_results})
+                continue
+
+            return f"[Unexpected stop: {response.stop_reason}]"
 
     def _execute_with_risk(self, tool_name: str, tool_input: dict) -> str:
         """Execute a tool call, running risk checks for order tools."""
