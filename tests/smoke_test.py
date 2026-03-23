@@ -3,6 +3,9 @@
 This script is a throwaway verification artifact, not a production entrypoint.
 """
 
+import pytest
+pytestmark = pytest.mark.manual
+
 from config import load_config
 from exchange_client import ExchangeClient as KuCoinClient
 

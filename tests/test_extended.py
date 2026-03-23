@@ -3,6 +3,9 @@
 Budget: ~5 USDT. Uses DOGE/USDT for spot (cheap coin, small min order).
 """
 
+import pytest
+pytestmark = pytest.mark.manual
+
 from config import load_config
 from exchange_client import ExchangeClient as KuCoinClient
 
