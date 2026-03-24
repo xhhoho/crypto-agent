@@ -379,7 +379,3 @@ class ExchangeClient:
             raise ValueError(f"mode must be 'isolated' or 'cross', got: {mode!r}")
         self._exchange.set_margin_mode(mode, symbol)
         return {"symbol": symbol, "mode": mode}
-
-
-# Backward-compatibility alias
-KuCoinClient = ExchangeClient

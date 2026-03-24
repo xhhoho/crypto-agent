@@ -1,7 +1,7 @@
 # Design: KuCoin Trading Agent v1
 
 **Date:** 2026-03-22
-**Status:** DRAFT
+**Status:** ARCHIVED — Superseded by v13 multi-exchange architecture. See `exchange_client.py` and `config.py` for current implementation.
 **Topic:** Crypto Trading Agent — v1 API Connection & Execution Layer
 
 ---

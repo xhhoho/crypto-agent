@@ -282,7 +282,3 @@ class ExchangeStream:
             )
             if alert.callback is not None:
                 threading.Thread(target=alert.callback, daemon=True).start()
-
-
-# Backward-compatibility alias
-KuCoinStream = ExchangeStream

@@ -1,5 +1,7 @@
 # KuCoin Trading Agent v1 Implementation Plan
 
+> **Status:** ARCHIVED — Superseded by v13 multi-exchange architecture. See `exchange_client.py`, `config.py`, and `main_agent.py` for current implementation.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a Python client that authenticates to KuCoin (Spot + Futures) via ccxt and can query balances, tickers, positions, place orders, and cancel orders.
